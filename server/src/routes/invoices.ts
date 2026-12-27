@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import { Types } from 'mongoose';
 import { ApiError } from '../lib/api-error.js';
@@ -175,6 +176,15 @@ invoicesRouter.post('/:id/mark-paid', async (request, response) => {
   response.json({
     invoice: toInvoiceResponse(invoice as unknown as import('../models/invoice.js').InvoiceDocument),
   });
+});
+
+invoicesRouter.post('/:id/share', async (request, response) => {
+  const invoice = await findOwnedInvoice(request.userId!, request.params.id);
+  if (!invoice.publicToken) {
+    invoice.publicToken = randomBytes(16).toString('base64url');
+    await invoice.save();
+  }
+  response.json({ publicToken: invoice.publicToken });
 });
 
 invoicesRouter.delete('/:id', async (request, response) => {

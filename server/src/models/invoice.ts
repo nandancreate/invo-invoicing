@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { Schema, Types, model, type HydratedDocument } from 'mongoose';
 
 export const GST_MODES = ['intra', 'inter', 'none'] as const;
@@ -33,6 +34,7 @@ export interface Invoice {
   taxPaise: number;
   totalPaise: number;
   paidAt?: Date;
+  publicToken?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -77,6 +79,11 @@ const invoiceSchema = new Schema<Invoice>(
     taxPaise: { type: Number, required: true, min: 0 },
     totalPaise: { type: Number, required: true, min: 0 },
     paidAt: { type: Date },
+    publicToken: {
+      type: String,
+      trim: true,
+      default: () => randomBytes(16).toString('base64url'),
+    },
   },
   { timestamps: true },
 );
@@ -85,5 +92,6 @@ invoiceSchema.index({ owner: 1, number: 1 }, { unique: true });
 invoiceSchema.index({ owner: 1, status: 1, dueDate: 1 });
 invoiceSchema.index({ owner: 1, issueDate: -1 });
 invoiceSchema.index({ owner: 1, client: 1 });
+invoiceSchema.index({ publicToken: 1 }, { unique: true, sparse: true });
 
 export const InvoiceModel = model<Invoice>('Invoice', invoiceSchema);

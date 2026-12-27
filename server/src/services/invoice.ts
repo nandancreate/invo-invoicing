@@ -52,6 +52,7 @@ export function toInvoiceResponse(invoice: InvoiceDocument) {
     taxPaise: invoice.taxPaise,
     totalPaise: invoice.totalPaise,
     paidAt: invoice.paidAt ?? null,
+    ...(invoice.publicToken ? { publicToken: invoice.publicToken } : {}),
     createdAt: invoice.createdAt,
     updatedAt: invoice.updatedAt,
     client: {

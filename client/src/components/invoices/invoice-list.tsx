@@ -15,6 +15,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -473,6 +474,8 @@ export function InvoiceList({ initialSearch = '' }: { initialSearch?: string }) 
   const [inspectorMode, setInspectorMode] = useState<'2d' | '3d'>('2d');
   const [deleteTarget, setDeleteTarget] = useState<Invoice | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [sharingId, setSharingId] = useState<string | null>(null);
+  const [copiedShareId, setCopiedShareId] = useState<string | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const inspectorRef = useRef<HTMLElement>(null);
@@ -557,6 +560,42 @@ export function InvoiceList({ initialSearch = '' }: { initialSearch?: string }) 
       toast({ title: 'Download failed', description: errorMessage(error), variant: 'error' });
     } finally {
       setDownloadingId(null);
+    }
+  };
+
+  const copyShareLink = async (invoice: Invoice) => {
+    setSharingId(invoice.id);
+    try {
+      let token = invoice.publicToken;
+      if (!token) {
+        const result = await apiFetch<{ publicToken: string }>(`/api/invoices/${invoice.id}/share`, {
+          method: 'POST',
+        });
+        token = result.publicToken;
+        setInspectedInvoice((prev) =>
+          prev && prev.id === invoice.id ? { ...prev, publicToken: token } : prev,
+        );
+        queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      }
+      const shareUrl = `${window.location.origin}/p/${token}`;
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedShareId(invoice.id);
+      window.setTimeout(() => {
+        setCopiedShareId((current) => (current === invoice.id ? null : current));
+      }, 1800);
+      toast({
+        title: 'Share link copied',
+        description: 'Anyone with this link can view and download the invoice.',
+        variant: 'success',
+      });
+    } catch (error) {
+      toast({
+        title: 'Could not copy share link',
+        description: errorMessage(error),
+        variant: 'error',
+      });
+    } finally {
+      setSharingId(null);
     }
   };
 
@@ -1068,6 +1107,23 @@ export function InvoiceList({ initialSearch = '' }: { initialSearch?: string }) 
                     <Pencil className="h-3 w-3 text-muted" />
                     Edit
                   </Link>
+                  <Button
+                    size="sm"
+                    onClick={() => copyShareLink(inspectedInvoice)}
+                    loading={sharingId === inspectedInvoice.id}
+                    icon={
+                      sharingId !== inspectedInvoice.id ? (
+                        copiedShareId === inspectedInvoice.id ? (
+                          <Check className="h-3 w-3 text-paid" />
+                        ) : (
+                          <Share2 className="h-3 w-3" />
+                        )
+                      ) : undefined
+                    }
+                    className="h-7 px-2.5"
+                  >
+                    {copiedShareId === inspectedInvoice.id ? 'Copied' : 'Share link'}
+                  </Button>
                   <Button
                     size="sm"
                     onClick={() => download(inspectedInvoice)}

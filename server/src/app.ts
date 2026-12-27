@@ -6,11 +6,13 @@ import { ZodError } from 'zod';
 import { allowedOrigins, isProduction } from './config/env.js';
 import { ApiError } from './lib/api-error.js';
 import { requireCsrf } from './middleware/csrf.js';
+import { aiRouter } from './routes/ai.js';
 import { authRouter } from './routes/auth.js';
 import { clientsRouter } from './routes/clients.js';
 import { healthRouter } from './routes/health.js';
 import { invoicesRouter } from './routes/invoices.js';
 import { meRouter } from './routes/me.js';
+import { publicRouter } from './routes/public.js';
 
 export function createApp() {
   const app = express();
@@ -42,12 +44,14 @@ export function createApp() {
   app.use(cookieParser());
 
   app.use('/api/health', healthRouter);
+  app.use('/api/public', publicRouter);
   app.use('/api', requireCsrf);
 
   app.use('/api/auth', authRouter);
   app.use('/api/me', meRouter);
   app.use('/api/clients', clientsRouter);
   app.use('/api/invoices', invoicesRouter);
+  app.use('/api/ai', aiRouter);
 
   app.use('/api', (_request, response) => {
     response.status(404).json({ message: 'API route not found' });

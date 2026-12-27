@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
+  Check,
   Download,
   Eye,
   FileText,
@@ -11,6 +12,7 @@ import {
   PencilLine,
   Plus,
   ReceiptText,
+  Share2,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -21,6 +23,7 @@ import { FormBanner } from '@/components/auth/auth-heading';
 import { useAuth } from '@/components/auth-provider';
 import { ClientFormModal } from '@/components/clients/client-form-modal';
 import { AccordionSection } from '@/components/invoices/accordion-section';
+import { AiDraftBar, type AiParsedDraft } from '@/components/invoices/ai-draft-bar';
 import { ClientCombobox } from '@/components/invoices/client-combobox';
 import { InvoicePreview } from '@/components/invoices/invoice-preview';
 import { StatusBadge } from '@/components/ui/badge';
@@ -136,6 +139,10 @@ export function InvoiceEditor({
   const [banner, setBanner] = useState('');
   const [clientModalOpen, setClientModalOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [sharing, setSharing] = useState(false);
+  const [copiedShare, setCopiedShare] = useState(false);
+  const [publicToken, setPublicToken] = useState<string | undefined>(undefined);
+  const [aiClientNotice, setAiClientNotice] = useState<string | null>(null);
   const [mobileView, setMobileView] = useState<'form' | 'preview'>('form');
   const [savedId, setSavedId] = useState<string | undefined>(invoiceId);
   const [currentStatus, setCurrentStatus] = useState<InvoiceStatus>('draft');
@@ -179,7 +186,7 @@ export function InvoiceEditor({
     },
   });
 
-  const { fields, append, remove } = useFieldArray({ control: form.control, name: 'items' });
+  const { fields, append, remove, replace } = useFieldArray({ control: form.control, name: 'items' });
   const values = form.watch();
   const clients = clientsQuery.data?.clients ?? [];
   const invoice = invoiceQuery.data?.invoice;
@@ -202,6 +209,7 @@ export function InvoiceEditor({
     form.reset(toFormValues(invoice, user?.business.signature || user?.name || ''));
     setSavedId(invoice.id);
     setCurrentStatus(invoice.status);
+    setPublicToken(invoice.publicToken);
   }, [invoice, form, user?.name, user?.business.signature]);
 
   const save = useMutation({
@@ -233,6 +241,7 @@ export function InvoiceEditor({
     onSuccess: (data) => {
       setSavedId(data.invoice.id);
       setCurrentStatus(data.invoice.status);
+      if (data.invoice.publicToken) setPublicToken(data.invoice.publicToken);
       queryClient.setQueryData(['invoice', data.invoice.id], data);
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
       queryClient.invalidateQueries({ queryKey: ['invoices-rail'] });
@@ -280,6 +289,104 @@ export function InvoiceEditor({
       toast({ title: 'Download failed', description: errorMessage(error), variant: 'error' });
     } finally {
       setDownloading(false);
+    }
+  };
+
+  const copyShareLink = async () => {
+    if (!savedId) return;
+    setSharing(true);
+    try {
+      let token = publicToken;
+      if (!token) {
+        const result = await apiFetch<{ publicToken: string }>(`/api/invoices/${savedId}/share`, {
+          method: 'POST',
+        });
+        token = result.publicToken;
+        setPublicToken(token);
+        queryClient.invalidateQueries({ queryKey: ['invoice', savedId] });
+        queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      }
+      const shareUrl = `${window.location.origin}/p/${token}`;
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedShare(true);
+      window.setTimeout(() => setCopiedShare(false), 1800);
+      toast({
+        title: 'Share link copied',
+        description: 'Anyone with this link can view and download the invoice.',
+        variant: 'success',
+      });
+    } catch (error) {
+      toast({
+        title: 'Could not copy share link',
+        description: errorMessage(error),
+        variant: 'error',
+      });
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  const applyAiDraft = (draft: AiParsedDraft) => {
+    setAiClientNotice(null);
+    if (draft.clientName) {
+      const target = draft.clientName.trim().toLowerCase();
+      const match =
+        clients.find((c) => c.name.toLowerCase() === target) ??
+        clients.find(
+          (c) => c.name.toLowerCase().includes(target) || target.includes(c.name.toLowerCase()),
+        );
+      if (match) {
+        form.setValue('clientId', match.id, { shouldValidate: true, shouldDirty: true });
+      } else {
+        setAiClientNotice(
+          `Client "${draft.clientName}" wasn't found in your directory — select or add one below.`,
+        );
+      }
+    }
+    if (draft.project !== undefined) {
+      form.setValue('project', draft.project, { shouldDirty: true });
+    }
+    if (draft.issueDate) {
+      form.setValue('issueDate', draft.issueDate, { shouldValidate: true, shouldDirty: true });
+    }
+    if (draft.dueDate) {
+      form.setValue('dueDate', draft.dueDate, { shouldValidate: true, shouldDirty: true });
+    } else if (typeof draft.dueDays === 'number' && Number.isFinite(draft.dueDays)) {
+      form.setValue('dueDate', addDaysIso(Math.max(0, Math.round(draft.dueDays))), {
+        shouldValidate: true,
+        shouldDirty: true,
+      });
+    }
+    if (draft.gstMode === 'intra' || draft.gstMode === 'inter' || draft.gstMode === 'none') {
+      form.setValue('gstMode', draft.gstMode, { shouldDirty: true });
+    }
+    if (draft.notes !== undefined) {
+      form.setValue('notes', draft.notes, { shouldDirty: true });
+    }
+    if (Array.isArray(draft.items) && draft.items.length > 0) {
+      const mapped = draft.items.map((item) => {
+        const rawQty = item.quantity ?? item.qty ?? 1;
+        const quantity = Number.isFinite(Number(rawQty)) && Number(rawQty) > 0 ? Number(rawQty) : 1;
+        const paise = item.ratePaise ?? item.unitPricePaise;
+        const rate =
+          typeof paise === 'number' && Number.isFinite(paise)
+            ? Math.max(0, paise / 100)
+            : typeof item.rate === 'number' && Number.isFinite(item.rate)
+              ? Math.max(0, item.rate)
+              : 0;
+        const rawGst =
+          item.gstRate ??
+          (typeof item.gstRateBps === 'number' ? Math.round(item.gstRateBps / 100) : 18);
+        const gstRate = [0, 5, 12, 18, 28].includes(Number(rawGst)) ? Number(rawGst) : 18;
+        return {
+          description: item.description ?? '',
+          hsnSac: item.hsnSac ?? item.hsn ?? '',
+          quantity,
+          rate,
+          gstRate,
+        };
+      });
+      replace(mapped);
     }
   };
 
@@ -381,16 +488,63 @@ export function InvoiceEditor({
         </div>
         <div className="flex items-center gap-2">
           {savedId && (
-            <Button
-              onClick={downloadPdf}
-              loading={downloading}
-              icon={!downloading ? <Download className="h-3.5 w-3.5" /> : undefined}
-            >
-              Download PDF
-            </Button>
+            <>
+              <Button
+                onClick={copyShareLink}
+                loading={sharing}
+                icon={
+                  !sharing ? (
+                    copiedShare ? (
+                      <Check className="h-3.5 w-3.5 text-paid" />
+                    ) : (
+                      <Share2 className="h-3.5 w-3.5" />
+                    )
+                  ) : undefined
+                }
+              >
+                {copiedShare ? 'Link copied' : 'Share link'}
+              </Button>
+              <Button
+                onClick={downloadPdf}
+                loading={downloading}
+                icon={!downloading ? <Download className="h-3.5 w-3.5" /> : undefined}
+              >
+                Download PDF
+              </Button>
+            </>
           )}
         </div>
       </header>
+
+      {!isEdit && (
+        <div className="space-y-2">
+          <AiDraftBar
+            currentDraft={{
+              clientName: selectedClient?.name ?? '',
+              project: values.project ?? '',
+              issueDate: values.issueDate,
+              dueDate: values.dueDate,
+              gstMode,
+              notes: values.notes ?? '',
+              items: values.items.map((item) => ({
+                description: item.description,
+                hsnSac: item.hsnSac,
+                hsn: item.hsnSac,
+                quantity: Number(item.quantity) || 1,
+                qty: Number(item.quantity) || 1,
+                ratePaise: Math.round((Number(item.rate) || 0) * 100),
+                unitPricePaise: Math.round((Number(item.rate) || 0) * 100),
+                gstRate: Number(item.gstRate) || 0,
+                gstRateBps: Math.round((Number(item.gstRate) || 0) * 100),
+              })),
+            }}
+            onApplyDraft={applyAiDraft}
+          />
+          {aiClientNotice && (
+            <p className="px-1 text-xs text-muted">{aiClientNotice}</p>
+          )}
+        </div>
+      )}
 
       {banner && <FormBanner message={banner} />}
 

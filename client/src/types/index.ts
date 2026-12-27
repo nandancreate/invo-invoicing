@@ -80,6 +80,7 @@ export interface Invoice {
   taxPaise: number;
   totalPaise: number;
   paidAt: string | null;
+  publicToken?: string;
   createdAt: string;
   updatedAt: string;
   client: {
