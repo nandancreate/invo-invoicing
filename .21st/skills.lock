@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "pack": {
+    "name": "21st-design-runtime",
+    "version": "2.0.0",
+    "source": "https://github.com/21st-dev/21st/tree/main/distribution/source"
+  },
+  "installations": [
+    {
+      "name": "21st",
+      "version": "1.1.0",
+      "hash": "6def365a2a30d42286a5aa41f09499359dcaddc78037328a42b21f2955f78af1",
+      "owner": "21st.dev",
+      "license": "Apache-2.0",
+      "source": "https://github.com/21st-dev/21st/tree/main/distribution/source",
+      "scope": "project",
+      "harness": "claude",
+      "path": "C:\\Users\\nanda\\Downloads\\invoice-app\\.claude\\skills\\21st\\SKILL.md",
+      "bundledScripts": [],
+      "capabilities": [],
+      "external": false,
+      "trust": "first-party",
+      "installedAt": "2026-12-27T14:28:29.643Z"
+    },
+    {
+      "name": "21st",
+      "version": "1.1.0",
+      "hash": "6def365a2a30d42286a5aa41f09499359dcaddc78037328a42b21f2955f78af1",
+      "owner": "21st.dev",
+      "license": "Apache-2.0",
+      "source": "https://github.com/21st-dev/21st/tree/main/distribution/source",
+      "scope": "project",
+      "harness": "cursor",
+      "path": "C:\\Users\\nanda\\Downloads\\invoice-app\\.cursor\\skills\\21st\\SKILL.md",
+      "bundledScripts": [],
+      "capabilities": [],
+      "external": false,
+      "trust": "first-party",
+      "installedAt": "2026-12-27T14:28:29.647Z"
+    }
+  ]
+}

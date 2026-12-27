@@ -1,0 +1,180 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-05T00:00:00.000Z",
+  "title": "Design System: Invoicely AI",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Warm Paper",
+        "canonical": "#f6f5f1",
+        "tonalRamp": ["#1b1a15", "#34322a", "#5d584f", "#8a857b", "#b8b3a8", "#d9d4c9", "#e9e6df", "#f6f5f1"]
+      },
+      "paper-raised": {
+        "role": "neutral",
+        "displayName": "Raised Paper",
+        "canonical": "#fffefb",
+        "tonalRamp": ["#1b1a15", "#34322a", "#5d584f", "#8a857b", "#bbb6ab", "#ddd9d0", "#efede7", "#fffefb"]
+      },
+      "paper-dark": {
+        "role": "neutral",
+        "displayName": "Charcoal Paper",
+        "canonical": "#0e0f0d",
+        "tonalRamp": ["#0e0f0d", "#151613", "#1d1f1a", "#2a2c25", "#3a3d34", "#5b5f53", "#8a857b", "#f0eee7"]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ledger Ink",
+        "canonical": "#191813",
+        "tonalRamp": ["#191813", "#2b2921", "#403d33", "#5d584f", "#726c61", "#a7a299", "#d9d4c9", "#f6f5f1"]
+      },
+      "verdigris": {
+        "role": "primary",
+        "displayName": "Verdigris",
+        "canonical": "#0f766e",
+        "tonalRamp": ["#062b28", "#0a4f49", "#0f766e", "#149087", "#2fb3a8", "#6fd3ca", "#b3ebe5", "#e3f0ed"]
+      },
+      "verdigris-bright": {
+        "role": "primary",
+        "displayName": "Night Verdigris",
+        "canonical": "#5eead4",
+        "tonalRamp": ["#062b28", "#0a4f49", "#0f766e", "#149087", "#2fb3a8", "#5eead4", "#99f6e4", "#e3f0ed"]
+      },
+      "positive": {
+        "role": "secondary",
+        "displayName": "Settled Green",
+        "canonical": "#15803d",
+        "tonalRamp": ["#052e16", "#14532d", "#15803d", "#16a34a", "#22c55e", "#4ade80", "#86efac", "#dcfce7"]
+      },
+      "warning": {
+        "role": "secondary",
+        "displayName": "Aged Ochre",
+        "canonical": "#b45309",
+        "tonalRamp": ["#451a03", "#78350f", "#b45309", "#d97706", "#f59e0b", "#fbbf24", "#fcd34d", "#fef3c7"]
+      },
+      "danger": {
+        "role": "secondary",
+        "displayName": "Ledger Red",
+        "canonical": "#b91c1c",
+        "tonalRamp": ["#450a0a", "#7f1d1d", "#b91c1c", "#dc2626", "#ef4444", "#f87171", "#fca5a5", "#fee2e2"]
+      }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "Landing hero only; two short lines maximum." },
+      "headline": { "displayName": "Headline", "purpose": "Marketing section titles and major empty states." },
+      "body": { "displayName": "Body", "purpose": "Default reading size across app and marketing." },
+      "label": { "displayName": "Label", "purpose": "Short functional uppercase labels only." },
+      "mono": { "displayName": "Mono", "purpose": "Invoice numbers, amounts, percentages, and shortcut hints." }
+    },
+    "shadows": [
+      { "name": "card", "value": "0 1px 2px rgba(25,24,19,0.05)", "purpose": "Default card and primary-button resting shadow." },
+      { "name": "pop", "value": "0 18px 40px -20px rgba(25,24,19,0.28), 0 2px 8px -4px rgba(25,24,19,0.12)", "purpose": "Dropdowns, popovers, dialogs, the mobile drawer, and hovered cards." }
+    ],
+    "motion": [
+      { "name": "ease-out-soft", "value": "cubic-bezier(0.16, 1, 0.3, 1)", "purpose": "Default easing for page entrances, overlays, and the drawer." },
+      { "name": "page-in", "value": "400ms", "purpose": "Route content settling upward by 10px." },
+      { "name": "rise-in", "value": "500ms", "purpose": "Marketing sections and staggered children entering." },
+      { "name": "pop-in", "value": "240ms", "purpose": "Anchored dropdowns and popovers." },
+      { "name": "drawer-in", "value": "320ms", "purpose": "Mobile navigation drawer from the left." }
+    ],
+    "breakpoints": [
+      { "name": "sm", "value": "640px" },
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" },
+      { "name": "xl", "value": "1280px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The single strong action on a surface: ink in light mode, bone in dark mode.",
+      "html": "<button class=\"ds-btn-primary\">Create your first invoice</button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 20px; border: none; border-radius: 10px; background: var(--btn-primary-bg); color: var(--btn-primary-fg); font: 500 13px/1 'Public Sans', sans-serif; box-shadow: var(--shadow-card); cursor: pointer; transition: background-color 150ms ease, transform 150ms ease; } .ds-btn-primary:hover { background: var(--btn-primary-hover); } .ds-btn-primary:active { transform: scale(0.985); } .ds-btn-primary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
+    },
+    {
+      "name": "Outline Button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Secondary action with a hairline border and raised-paper fill.",
+      "html": "<button class=\"ds-btn-outline\">See how it works</button>",
+      "css": ".ds-btn-outline { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 20px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: 500 13px/1 'Public Sans', sans-serif; cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease; } .ds-btn-outline:hover { border-color: var(--border-strong); background: var(--surface-muted); } .ds-btn-outline:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "Compact 36px field with a hairline border and verdigris focus ring.",
+      "html": "<label class=\"ds-field\"><span>Email</span><input class=\"ds-input\" type=\"email\" placeholder=\"you@company.com\" /></label>",
+      "css": ".ds-field { display: block; font: 500 12px/1.4 'Public Sans', sans-serif; color: var(--text-muted); } .ds-field > span { display: block; margin-bottom: 6px; } .ds-input { display: flex; width: 260px; height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: 400 13px/1 'Public Sans', sans-serif; transition: border-color 150ms ease, box-shadow 150ms ease; } .ds-input::placeholder { color: var(--text-subtle); } .ds-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--ring); }"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "Raised paper panel with a hairline border and near-invisible ambient shadow.",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card-title\">Outstanding</div><div class=\"ds-card-value\">₹47,200.00</div><div class=\"ds-card-meta\">Across 3 invoices</div></div>",
+      "css": ".ds-card { width: 240px; padding: 20px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-card); } .ds-card-title { font: 500 11px/1.4 'IBM Plex Mono', monospace; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-subtle); } .ds-card-value { margin-top: 10px; font: 600 24px/1.1 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; } .ds-card-meta { margin-top: 4px; font: 400 12px/1.4 'Public Sans', sans-serif; color: var(--text-muted); }"
+    },
+    {
+      "name": "Sidebar Nav Item",
+      "kind": "nav",
+      "description": "Quiet 13px navigation row; the active item gets a muted fill and verdigris icon.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item ds-nav-active\" href=\"#\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><path d=\"M3 9h18M9 21V9\"/></svg>Overview</a><a class=\"ds-nav-item\" href=\"#\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z\"/><path d=\"M14 2v6h6\"/></svg>Invoices</a></nav>",
+      "css": ".ds-nav { display: flex; flex-direction: column; gap: 2px; width: 200px; font-family: 'Public Sans', sans-serif; } .ds-nav-item { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; color: var(--text-muted); font: 500 13px/1.4 'Public Sans', sans-serif; text-decoration: none; transition: background-color 150ms ease, color 150ms ease; } .ds-nav-item:hover { background: var(--surface-muted); color: var(--text); } .ds-nav-active { background: var(--surface-muted); color: var(--text); } .ds-nav-active svg { color: var(--accent); }"
+    },
+    {
+      "name": "Status Badge",
+      "kind": "chip",
+      "description": "Tinted 11px status pill with a colored dot; paid shown as the example.",
+      "html": "<span class=\"ds-badge\"><span class=\"ds-badge-dot\"></span>Paid</span>",
+      "css": ".ds-badge { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border: 1px solid rgba(16,185,129,0.2); border-radius: 6px; background: rgba(16,185,129,0.1); color: #047857; font: 500 11px/1.5 'Public Sans', sans-serif; } .ds-badge-dot { width: 6px; height: 6px; border-radius: 999px; background: #10b981; }"
+    },
+    {
+      "name": "Icon Theme Toggle",
+      "kind": "button",
+      "description": "32px square that cross-fades sun and moon glyphs and writes the theme attribute.",
+      "html": "<button class=\"ds-theme-toggle\" aria-label=\"Switch to dark theme\"><svg class=\"ds-sun\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41\"/></svg><svg class=\"ds-moon\" width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"><path d=\"M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z\"/></svg></button>",
+      "css": ".ds-theme-toggle { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text-muted); cursor: pointer; transition: border-color 150ms ease, color 150ms ease; } .ds-theme-toggle:hover { border-color: var(--border-strong); color: var(--text); } .ds-theme-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; } .ds-theme-toggle svg { position: absolute; transition: transform 300ms cubic-bezier(0.16,1,0.3,1), opacity 300ms ease; } .ds-moon { opacity: 0; transform: rotate(90deg) scale(0.8); } .ds-theme-toggle:hover .ds-moon { opacity: 1; transform: none; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Ledger on Paper",
+    "overview": "Invoicely AI should feel like a well-kept paper ledger: warm, quiet, and exact. The interface is built from warm paper grounds, near-black ink, hairline rules, and generous whitespace. There is no gradient chrome, no glassmorphism, and no decorative color competing with the numbers. The invoice itself is the hero artifact, so the product screens stay calm and let documents, totals, and status carry the visual weight.",
+    "keyCharacteristics": [
+      "Warm paper neutrals in light mode; charcoal and bone in dark mode.",
+      "One verdigris accent used for state and financial emphasis, never as a background wash.",
+      "Ink-black primary buttons in light mode, bone-white in dark mode.",
+      "Public Sans for interface text; IBM Plex Mono for invoice numbers, amounts, and technical metadata.",
+      "Hairline borders and two restrained shadows; surfaces are flat at rest.",
+      "White invoice paper in both themes for preview and print accuracy."
+    ],
+    "rules": [
+      { "name": "The One Voice Rule", "body": "Verdigris covers less than roughly 10% of any screen. If a layout needs more color to create hierarchy, fix the spacing or type scale instead of adding accent fill.", "section": "colors" },
+      { "name": "The Paper Rule", "body": "Invoice previews and PDFs render on white paper in both themes. Never tint the invoice sheet with dark tokens; print truth outranks theme consistency.", "section": "colors" },
+      { "name": "The Smallprint Rule", "body": "Functional text never drops below 11px; body copy never below 12px. Mono labels may reach 10px only inside the invoice artifact or keyboard hints.", "section": "typography" },
+      { "name": "The Two-Column Rule", "body": "At most one supporting artifact sits beside a reading column. Never put two competing artifacts in the same row on desktop.", "section": "layout" },
+      { "name": "The Flat-By-Default Rule", "body": "A surface gets a shadow only when it can be dismissed, dragged, or hovered. Static panels use borders and tonal surfaces instead.", "section": "elevation" },
+      { "name": "The Hairline Rule", "body": "Structure is drawn with a single 1px border, not with shadows or background fills. Use a divider or a gap before reaching for a heavier border.", "section": "shapes" }
+    ],
+    "dos": [
+      "Do keep the accent under roughly 10% of any screen; let spacing and type create hierarchy.",
+      "Do use IBM Plex Mono with tabular numerals for every amount, invoice number, and percentage.",
+      "Do keep invoice previews and PDFs on white paper in both themes.",
+      "Do use hairline borders and tonal surfaces before adding shadows.",
+      "Do give every theme-aware surface a dark counterpart through the shared CSS variables.",
+      "Do respect prefers-reduced-motion; keep transitions between 150ms and 500ms.",
+      "Do keep functional text at 11px or larger and body text at 12px or larger."
+    ],
+    "donts": [
+      "Don't reintroduce purple, indigo, violet, or gradient accent fills.",
+      "Don't use glassmorphism, neon glows, or decorative blur behind content.",
+      "Don't fill large sections with the verdigris accent; it is a signal, not a surface.",
+      "Don't add invented pricing, testimonials, logos, or benchmark claims.",
+      "Don't use display type for body copy or letterspaced labels for sentences.",
+      "Don't apply opacity modifiers to CSS-variable colors in Tailwind; they silently produce no style.",
+      "Don't animate more than one focal element at a time, and never require motion to understand state."
+    ]
+  }
+}
