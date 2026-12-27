@@ -1,4 +1,4 @@
-import './types/express.js';
+import type {} from './types/express.js';
 import cookieParser from 'cookie-parser';
 import express, { type ErrorRequestHandler } from 'express';
 import helmet from 'helmet';
