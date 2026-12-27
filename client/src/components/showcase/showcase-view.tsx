@@ -439,7 +439,7 @@ export function ShowcaseView() {
                 <div>
                   <div className="gsap-hero-fade mb-7 flex items-center gap-2.5">
                     <span className="h-1.5 w-1.5 rounded-full bg-paid" />
-                    <span className="micro-label">01 / Integer-paise engine</span>
+                    <span className="micro-label">Integer-paise engine</span>
                   </div>
 
                   <h1 className="font-display text-[50px] leading-[0.98] tracking-[-0.02em] text-ink sm:text-[64px]">
@@ -667,7 +667,7 @@ export function ShowcaseView() {
           <div className="border-line py-14 sm:py-20 lg:border-x lg:px-9">
             <div className="mb-9 flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
               <div>
-                <div className="micro-label gsap-reveal mb-3">02 / Interactive surface</div>
+                <div className="micro-label gsap-reveal mb-3">Interactive surface</div>
                 <h2 className="font-display text-[36px] leading-[1.04] tracking-[-0.02em] text-ink sm:text-[46px]">
                   <span className="mask-clip">
                     <span className="mask-line gsap-mask">
@@ -1246,7 +1246,7 @@ export function ShowcaseView() {
             <div className="grid grid-cols-1 divide-y divide-line md:grid-cols-3 md:divide-x md:divide-y-0">
               <article className="gsap-reveal group p-7 transition-colors duration-200 hover:bg-paper/60 sm:p-9">
                 <div className="mb-6 flex items-center justify-between">
-                  <span className="micro-label text-ink">01 / INT64 paise</span>
+                  <span className="micro-label text-ink">INT64 paise</span>
                   <span className="mono-num text-[11px] text-subtle transition-colors group-hover:text-ink">
                     0.00 drift
                   </span>
@@ -1266,7 +1266,7 @@ export function ShowcaseView() {
 
               <article className="gsap-reveal group p-7 transition-colors duration-200 hover:bg-paper/60 sm:p-9">
                 <div className="mb-6 flex items-center justify-between">
-                  <span className="micro-label text-ink">02 / GSTIN auto-split</span>
+                  <span className="micro-label text-ink">GSTIN auto-split</span>
                   <span className="mono-num text-[11px] text-paid">GSTR-1 ready</span>
                 </div>
                 <h3 className="text-[16px] font-semibold tracking-[-0.015em] text-ink">
@@ -1284,7 +1284,7 @@ export function ShowcaseView() {
 
               <article className="gsap-reveal group p-7 transition-colors duration-200 hover:bg-paper/60 sm:p-9">
                 <div className="mb-6 flex items-center justify-between">
-                  <span className="micro-label text-ink">03 / A4 &amp; Three.js</span>
+                  <span className="micro-label text-ink">A4 &amp; Three.js</span>
                   <span className="mono-num text-[11px] text-subtle transition-colors group-hover:text-ink">
                     210 × 297mm
                   </span>

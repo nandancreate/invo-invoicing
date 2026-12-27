@@ -310,7 +310,7 @@ export function SettingsView() {
             <span className="h-1.5 w-1.5 rounded-full bg-paid" />
             <span className="micro-label">Studio Configuration · Origin GSTIN &amp; Settlement</span>
           </div>
-          <h1 className="font-display text-[44px] leading-[0.95] tracking-[-0.02em] text-ink sm:text-[52px]">
+          <h1 className="font-display text-[44px] leading-[1.08] tracking-[-0.02em] text-ink sm:text-[52px]">
             <span className="mask-clip">
               <span className="mask-line gsap-settings-line">Settings</span>
             </span>
@@ -422,7 +422,7 @@ export function SettingsView() {
           <section id="sec-business" className="scroll-mt-24 px-1 py-7 sm:px-6 sm:py-8">
             <div className="mb-6 flex items-start justify-between gap-4">
               <div>
-                <div className="micro-label text-ink">01 / Business Profile</div>
+                <div className="micro-label text-ink">Business Profile</div>
                 <p className="mt-1 text-[12.5px] text-muted">
                   Shown in the invoice header, public portal, and PDF footer.
                 </p>
@@ -592,7 +592,7 @@ export function SettingsView() {
           <section id="sec-bank" className="scroll-mt-24 px-1 py-7 sm:px-6 sm:py-8">
             <div className="mb-6 flex items-start justify-between gap-4">
               <div>
-                <div className="micro-label text-ink">02 / Bank &amp; Payment</div>
+                <div className="micro-label text-ink">Bank &amp; Payment</div>
                 <p className="mt-1 text-[12.5px] text-muted">
                   Printed in the settlement footer of every A4 invoice PDF.
                 </p>
@@ -693,7 +693,7 @@ export function SettingsView() {
           {/* SECTION 03: Invoice Numbering & Defaults */}
           <section id="sec-numbering" className="scroll-mt-24 px-1 py-7 sm:px-6 sm:py-8">
             <div className="mb-6">
-              <div className="micro-label text-ink">03 / Invoice Defaults</div>
+              <div className="micro-label text-ink">Invoice Defaults</div>
               <p className="mt-1 text-[12.5px] text-muted">
                 Applied automatically when creating a new draft in Workspace.
               </p>

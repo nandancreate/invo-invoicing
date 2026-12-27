@@ -136,7 +136,6 @@ export function Sidebar({
                   strokeWidth={active ? 2 : 1.8}
                 />
                 <span className="flex-1 truncate">{item.label}</span>
-                <span className="mono-num text-[10px] text-subtle">{item.shortcut}</span>
               </Link>
             );
           })}
