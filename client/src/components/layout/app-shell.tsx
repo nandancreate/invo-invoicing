@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ChevronDown, Menu, Search, Settings2 } from 'lucide-react';
+import { ChevronDown, LogOut, Menu, Search, Settings2 } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useAuth } from '@/components/auth-provider';
 import { CommandPalette, openCommandPalette } from '@/components/motion/command-palette';
@@ -13,7 +13,7 @@ import { cn } from '@/lib/cn';
 import { initials } from '@/lib/format';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
   const [search, setSearch] = useState('');
@@ -276,6 +276,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   <Settings2 className="h-3.5 w-3.5 text-muted" />
                   Business settings
                 </Link>
+                <button
+                  type="button"
+                  role="menuitem"
+                  tabIndex={menuOpen ? 0 : -1}
+                  onClick={async () => {
+                    setMenuOpen(false);
+                    await logout();
+                    router.replace('/login');
+                  }}
+                  className="mt-0.5 flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[12px] font-medium text-danger transition-colors duration-150 hover:bg-overdue-soft"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Sign out
+                </button>
               </div>
             </div>
           </div>

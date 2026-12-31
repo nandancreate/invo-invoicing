@@ -105,12 +105,22 @@ describe('authentication', () => {
     expect(reuse.status).toBe(401);
   });
 
-  it('revokes refresh tokens on logout', async () => {
+  it('revokes refresh tokens on logout and clears the CSRF cookie', async () => {
     const testAgent = agent(appInstance);
     await registerUser(testAgent);
     const csrf = await getCsrf(testAgent);
-    await testAgent.post('/api/auth/logout').set('x-csrf-token', csrf).expect(204);
-    await testAgent.post('/api/auth/refresh').set('x-csrf-token', csrf).expect(401);
+    const logoutResponse = await testAgent
+      .post('/api/auth/logout')
+      .set('x-csrf-token', csrf)
+      .expect(204);
+
+    const logoutCookies = (logoutResponse.headers['set-cookie'] ?? []) as unknown as string[];
+    const clearedCsrf = logoutCookies.find((cookie) => cookie.startsWith(`${CSRF_COOKIE}=`));
+    expect(clearedCsrf).toBeTruthy();
+    expect(clearedCsrf).toMatch(new RegExp(`^${CSRF_COOKIE}=;|Expires=Thu, 01 Jan 1970`));
+
+    const freshCsrf = await getCsrf(testAgent);
+    await testAgent.post('/api/auth/refresh').set('x-csrf-token', freshCsrf).expect(401);
   });
 
   it('resets the password, revokes old sessions, and invalidates the reset token', async () => {
@@ -158,9 +168,10 @@ describe('authentication', () => {
       .set('x-csrf-token', csrfCookie);
     expect(reuse.status).toBe(401);
 
+    const resetRetryCsrf = await getCsrf(testAgent);
     const retryReset = await testAgent
       .post('/api/auth/reset-password')
-      .set('x-csrf-token', csrf)
+      .set('x-csrf-token', resetRetryCsrf)
       .send({ token: resetToken, password: 'Another123!' });
     expect(retryReset.status).toBe(400);
   });

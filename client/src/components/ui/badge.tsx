@@ -53,22 +53,3 @@ export function StatusBadge({
     </span>
   );
 }
-
-export function Badge({
-  children,
-  className,
-}: {
-  children: React.ReactNode;
-  className?: string;
-}) {
-  return (
-    <span
-      className={cn(
-        'inline-flex h-[22px] items-center rounded-md border border-line bg-surface px-2 text-xs font-medium tracking-[-0.005em] text-muted',
-        className,
-      )}
-    >
-      {children}
-    </span>
-  );
-}

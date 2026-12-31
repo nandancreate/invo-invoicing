@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import {
   ArrowDown,
@@ -25,8 +26,6 @@ import {
   detectStateFromGstin,
   resolveClientTaxProfile,
 } from '@/components/clients/client-form-modal';
-import { ClientTaxCard3D } from '@/components/clients/client-tax-card-3d';
-import { HeroDraftingPlane } from '@/components/three/hero-drafting-plane';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -35,9 +34,18 @@ import { TableSkeleton } from '@/components/ui/skeleton';
 import { useToast } from '@/components/ui/toast';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { apiFetch } from '@/lib/api';
-import { formatDate, formatMoney, formatMoneyCompact } from '@/lib/format';
+import { escapeCsvCell, formatDate, formatMoney, formatMoneyCompact } from '@/lib/format';
 import { errorMessage } from '@/lib/forms';
 import type { Client, InvoiceListResponse } from '@/types';
+
+const ClientTaxCard3D = dynamic(
+  () => import('@/components/clients/client-tax-card-3d').then((m) => m.ClientTaxCard3D),
+  { ssr: false },
+);
+const HeroDraftingPlane = dynamic(
+  () => import('@/components/three/hero-drafting-plane').then((m) => m.HeroDraftingPlane),
+  { ssr: false },
+);
 
 type RegimeFilter = 'all' | 'intra' | 'inter' | 'none';
 type SortField = 'name' | 'billed';
@@ -67,14 +75,6 @@ function RegimeGlyph({ regime }: { regime: 'intra' | 'inter' | 'none' }) {
       Unregistered
     </span>
   );
-}
-
-function escapeCsvCell(value: string | number): string {
-  const str = String(value ?? '');
-  if (/[",\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
 }
 
 export function ClientsView() {

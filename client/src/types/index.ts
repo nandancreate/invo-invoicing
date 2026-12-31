@@ -103,9 +103,23 @@ export interface InvoiceCounts {
   pastDue: number;
 }
 
+export interface InvoiceListTotals {
+  billedPaise: number;
+  collectedPaise: number;
+  openPaise: number;
+  pastDuePaise: number;
+}
+
+export interface InvoiceSummaryResponse {
+  collectedPaise: number;
+  openPaise: number;
+  pastDuePaise: number;
+}
+
 export interface InvoiceListResponse {
   invoices: Invoice[];
   counts: InvoiceCounts;
+  totals: InvoiceListTotals;
   pagination: {
     page: number;
     limit: number;

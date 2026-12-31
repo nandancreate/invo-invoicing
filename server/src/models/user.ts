@@ -33,6 +33,7 @@ export interface User {
   business: UserBusiness;
   bank: UserBank;
   defaults: UserDefaults;
+  nextInvoiceSeq: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -87,6 +88,7 @@ const userSchema = new Schema<User>(
     business: { type: businessSchema, default: () => ({}) },
     bank: { type: bankSchema, default: () => ({}) },
     defaults: { type: defaultsSchema, default: () => ({}) },
+    nextInvoiceSeq: { type: Number, default: 1001, min: 1 },
   },
   { timestamps: true },
 );

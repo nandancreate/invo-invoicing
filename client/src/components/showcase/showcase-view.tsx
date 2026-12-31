@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -8,10 +9,18 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrandMark } from '@/components/brand-mark';
 import { CommandPalette, openCommandPalette } from '@/components/motion/command-palette';
 import { PrecisionCursor } from '@/components/motion/precision-cursor';
-import { HeroDraftingPlane } from '@/components/three/hero-drafting-plane';
-import { PaperSheet3D } from '@/components/three/paper-sheet-3d';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { cn } from '@/lib/cn';
+import { formatMoney } from '@/lib/format';
+
+const HeroDraftingPlane = dynamic(
+  () => import('@/components/three/hero-drafting-plane').then((m) => m.HeroDraftingPlane),
+  { ssr: false },
+);
+const PaperSheet3D = dynamic(
+  () => import('@/components/three/paper-sheet-3d').then((m) => m.PaperSheet3D),
+  { ssr: false },
+);
 
 type ShowcaseMode = 'editor' | 'gst' | 'print';
 type PrintViewMode = 'fit' | '100' | '3d';
@@ -93,15 +102,6 @@ const INITIAL_ITEMS: DemoItem[] = [
   },
 ];
 
-function formatINR(paise: number): string {
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(paise / 100);
-}
-
 function RollingINR({ paise, className }: { paise: number; className?: string }) {
   const spanRef = useRef<HTMLSpanElement>(null);
   const prevRef = useRef(paise);
@@ -114,7 +114,7 @@ function RollingINR({ paise, className }: { paise: number; className?: string })
 
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (prev === paise || reduced) {
-      el.textContent = formatINR(paise);
+      el.textContent = formatMoney(paise);
       return;
     }
 
@@ -126,12 +126,12 @@ function RollingINR({ paise, className }: { paise: number; className?: string })
       ease: 'power3.out',
       onUpdate: () => {
         if (spanRef.current) {
-          spanRef.current.textContent = formatINR(Math.round(counter.val));
+          spanRef.current.textContent = formatMoney(Math.round(counter.val));
         }
       },
       onComplete: () => {
         if (spanRef.current) {
-          spanRef.current.textContent = formatINR(paise);
+          spanRef.current.textContent = formatMoney(paise);
         }
       },
     });
@@ -142,7 +142,7 @@ function RollingINR({ paise, className }: { paise: number; className?: string })
 
   return (
     <span ref={spanRef} className={cn('mono-num', className)}>
-      {formatINR(paise)}
+      {formatMoney(paise)}
     </span>
   );
 }
@@ -172,9 +172,9 @@ export function ShowcaseView() {
   );
 
   const totals = useMemo(() => {
-    const subtotalPaise = items.reduce((acc, item) => acc + item.qty * item.ratePaise, 0);
+    const subtotalPaise = items.reduce((acc, item) => acc + Math.round(item.qty * item.ratePaise), 0);
     const totalTaxPaise = items.reduce(
-      (acc, item) => acc + Math.round((item.qty * item.ratePaise * item.gstBps) / 10000),
+      (acc, item) => acc + Math.round((Math.round(item.qty * item.ratePaise) * item.gstBps) / 10000),
       0,
     );
     const isIntra = STUDIO.stateCode === activeClient.stateCode;
@@ -988,7 +988,7 @@ export function ShowcaseView() {
                         <div className="flex justify-between py-3">
                           <span className="text-muted">Taxable base value</span>
                           <span className="mono-num font-medium text-ink">
-                            {formatINR(totals.subtotalPaise)}
+                            {formatMoney(totals.subtotalPaise)}
                           </span>
                         </div>
                         <div
@@ -999,7 +999,7 @@ export function ShowcaseView() {
                         >
                           <span className="text-muted">Central GST (CGST)</span>
                           <span className="mono-num font-medium text-ink">
-                            {formatINR(totals.cgstPaise)}
+                            {formatMoney(totals.cgstPaise)}
                           </span>
                         </div>
                         <div
@@ -1010,7 +1010,7 @@ export function ShowcaseView() {
                         >
                           <span className="text-muted">State GST (SGST)</span>
                           <span className="mono-num font-medium text-ink">
-                            {formatINR(totals.sgstPaise)}
+                            {formatMoney(totals.sgstPaise)}
                           </span>
                         </div>
                         <div
@@ -1018,7 +1018,7 @@ export function ShowcaseView() {
                         >
                           <span className="text-muted">Integrated GST (IGST)</span>
                           <span className="mono-num font-medium text-ink">
-                            {formatINR(totals.igstPaise)}
+                            {formatMoney(totals.igstPaise)}
                           </span>
                         </div>
                       </div>
@@ -1034,7 +1034,7 @@ export function ShowcaseView() {
                         </div>
                       </div>
                       <div className="mono-num text-[20px] font-semibold text-ink">
-                        {formatINR(totals.totalPaise)}
+                        {formatMoney(totals.totalPaise)}
                       </div>
                     </div>
                   </div>
@@ -1179,12 +1179,12 @@ export function ShowcaseView() {
                               <div className="min-w-0">
                                 <div className="font-medium text-[#141413]">{item.desc}</div>
                                 <div className="mono-num mt-0.5 text-[10px] text-[#7A7770]">
-                                  HSN {item.hsn} · Qty {item.qty} × {formatINR(item.ratePaise)} ·
+                                  HSN {item.hsn} · Qty {item.qty} × {formatMoney(item.ratePaise)} ·
                                   GST {item.gstBps / 100}%
                                 </div>
                               </div>
                               <div className="mono-num shrink-0 font-medium text-[#141413]">
-                                {formatINR(item.qty * item.ratePaise)}
+                                {formatMoney(Math.round(item.qty * item.ratePaise))}
                               </div>
                             </div>
                           ))}
@@ -1194,7 +1194,7 @@ export function ShowcaseView() {
                           <div className="flex justify-between text-[#5C5A54]">
                             <span>Taxable value</span>
                             <span className="mono-num text-[#141413]">
-                              {formatINR(totals.subtotalPaise)}
+                              {formatMoney(totals.subtotalPaise)}
                             </span>
                           </div>
                           {totals.isIntra ? (
@@ -1202,13 +1202,13 @@ export function ShowcaseView() {
                               <div className="flex justify-between text-[#5C5A54]">
                                 <span>CGST</span>
                                 <span className="mono-num text-[#141413]">
-                                  {formatINR(totals.cgstPaise)}
+                                  {formatMoney(totals.cgstPaise)}
                                 </span>
                               </div>
                               <div className="flex justify-between text-[#5C5A54]">
                                 <span>SGST</span>
                                 <span className="mono-num text-[#141413]">
-                                  {formatINR(totals.sgstPaise)}
+                                  {formatMoney(totals.sgstPaise)}
                                 </span>
                               </div>
                             </>
@@ -1216,14 +1216,14 @@ export function ShowcaseView() {
                             <div className="flex justify-between text-[#5C5A54]">
                               <span>IGST (Inter-state)</span>
                               <span className="mono-num text-[#141413]">
-                                {formatINR(totals.igstPaise)}
+                                {formatMoney(totals.igstPaise)}
                               </span>
                             </div>
                           )}
                           <div className="mt-2 flex items-baseline justify-between border-t border-[#141413] pt-2.5">
                             <span className="font-semibold text-[#141413]">Total due</span>
                             <span className="mono-num text-[15px] font-semibold text-[#141413]">
-                              {formatINR(totals.totalPaise)}
+                              {formatMoney(totals.totalPaise)}
                             </span>
                           </div>
                         </div>

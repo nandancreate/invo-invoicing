@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -11,9 +12,11 @@ import {
   Copy,
   Download,
   FileText,
+  Link2Off,
   LoaderCircle,
   Pencil,
   Plus,
+  RotateCw,
   Search,
   Share2,
   Trash2,
@@ -28,8 +31,7 @@ import {
 } from '@tanstack/react-query';
 import { useAuth } from '@/components/auth-provider';
 import { InvoicePreview } from '@/components/invoices/invoice-preview';
-import { HeroDraftingPlane } from '@/components/three/hero-drafting-plane';
-import { PaperSheet3D, type PaperSheet3DProps } from '@/components/three/paper-sheet-3d';
+import type { PaperSheet3DProps } from '@/components/three/paper-sheet-3d';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -39,7 +41,13 @@ import { useToast } from '@/components/ui/toast';
 import { useDebouncedValue } from '@/hooks/use-debounced-value';
 import { apiFetch, downloadInvoicePdf } from '@/lib/api';
 import { cn } from '@/lib/cn';
-import { formatDateShort, formatMoney } from '@/lib/format';
+import {
+  EMPTY_BANK,
+  EMPTY_BUSINESS,
+  escapeCsvCell,
+  formatDateShort,
+  formatMoney,
+} from '@/lib/format';
 import { errorMessage } from '@/lib/forms';
 import type {
   Bank,
@@ -50,27 +58,18 @@ import type {
   InvoiceListResponse,
 } from '@/types';
 
+const HeroDraftingPlane = dynamic(
+  () => import('@/components/three/hero-drafting-plane').then((m) => m.HeroDraftingPlane),
+  { ssr: false },
+);
+const PaperSheet3D = dynamic(
+  () => import('@/components/three/paper-sheet-3d').then((m) => m.PaperSheet3D),
+  { ssr: false },
+);
+
 type TabKey = 'all' | 'draft' | 'open' | 'paid' | 'past_due';
 type SortKey = 'due' | 'amount' | null;
 type SortDir = 'asc' | 'desc';
-
-const EMPTY_BUSINESS: Business = {
-  name: '',
-  email: '',
-  phone: '',
-  address: '',
-  website: '',
-  gstin: '',
-  signature: '',
-};
-
-const EMPTY_BANK: Bank = {
-  accountName: '',
-  bankName: '',
-  accountNumber: '',
-  ifsc: '',
-  upiId: '',
-};
 
 const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'all', label: 'All' },
@@ -94,14 +93,6 @@ function countFor(tab: TabKey, counts: InvoiceCounts | undefined) {
     case 'past_due':
       return counts.pastDue;
   }
-}
-
-function escapeCsvCell(value: string | number): string {
-  const str = String(value ?? '');
-  if (/[",\n\r]/.test(str)) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
 }
 
 function supplyTypeLabel(mode: Invoice['gstMode']): string {
@@ -155,7 +146,7 @@ function exportGstr1Csv(invoices: Invoice[]) {
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function pageList(current: number, total: number): Array<number | 'gap'> {
@@ -475,8 +466,11 @@ export function InvoiceList({ initialSearch = '' }: { initialSearch?: string }) 
   const [deleteTarget, setDeleteTarget] = useState<Invoice | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [sharingId, setSharingId] = useState<string | null>(null);
+  const [rotatingShareId, setRotatingShareId] = useState<string | null>(null);
+  const [revokingShareId, setRevokingShareId] = useState<string | null>(null);
   const [copiedShareId, setCopiedShareId] = useState<string | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
+  const [exportingCsv, setExportingCsv] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const inspectorRef = useRef<HTMLElement>(null);
   const queryClient = useQueryClient();
@@ -494,8 +488,11 @@ export function InvoiceList({ initialSearch = '' }: { initialSearch?: string }) 
 
   useEffect(() => {
     setPage(1);
-    setActiveRowIndex(-1);
   }, [debouncedSearch, tab]);
+
+  useEffect(() => {
+    setActiveRowIndex(-1);
+  }, [page, debouncedSearch, tab]);
 
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['invoices'] });
@@ -564,6 +561,7 @@ export function InvoiceList({ initialSearch = '' }: { initialSearch?: string }) 
   };
 
   const copyShareLink = async (invoice: Invoice) => {
+    if (invoice.status === 'draft') return;
     setSharingId(invoice.id);
     try {
       let token = invoice.publicToken;
@@ -576,6 +574,7 @@ export function InvoiceList({ initialSearch = '' }: { initialSearch?: string }) 
           prev && prev.id === invoice.id ? { ...prev, publicToken: token } : prev,
         );
         queryClient.invalidateQueries({ queryKey: ['invoices'] });
+        queryClient.invalidateQueries({ queryKey: ['invoice', invoice.id] });
       }
       const shareUrl = `${window.location.origin}/p/${token}`;
       await navigator.clipboard.writeText(shareUrl);
@@ -596,6 +595,115 @@ export function InvoiceList({ initialSearch = '' }: { initialSearch?: string }) 
       });
     } finally {
       setSharingId(null);
+    }
+  };
+
+  const rotateShareLink = async (invoice: Invoice) => {
+    if (invoice.status === 'draft') return;
+    setRotatingShareId(invoice.id);
+    try {
+      const result = await apiFetch<{ publicToken: string }>(
+        `/api/invoices/${invoice.id}/share/rotate`,
+        { method: 'POST' },
+      );
+      setInspectedInvoice((prev) =>
+        prev && prev.id === invoice.id ? { ...prev, publicToken: result.publicToken } : prev,
+      );
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['invoice', invoice.id] });
+      const shareUrl = `${window.location.origin}/p/${result.publicToken}`;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        setCopiedShareId(invoice.id);
+        window.setTimeout(() => {
+          setCopiedShareId((current) => (current === invoice.id ? null : current));
+        }, 1800);
+        toast({
+          title: 'Share link rotated & copied',
+          description: 'Previous public links no longer work.',
+          variant: 'success',
+        });
+      } catch {
+        toast({
+          title: 'Share link rotated',
+          description: 'Previous public links no longer work.',
+          variant: 'success',
+        });
+      }
+    } catch (error) {
+      toast({
+        title: 'Could not rotate share link',
+        description: errorMessage(error),
+        variant: 'error',
+      });
+    } finally {
+      setRotatingShareId(null);
+    }
+  };
+
+  const revokeShareLink = async (invoice: Invoice) => {
+    setRevokingShareId(invoice.id);
+    try {
+      await apiFetch(`/api/invoices/${invoice.id}/share`, { method: 'DELETE' });
+      setInspectedInvoice((prev) =>
+        prev && prev.id === invoice.id ? { ...prev, publicToken: undefined } : prev,
+      );
+      setCopiedShareId((current) => (current === invoice.id ? null : current));
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['invoice', invoice.id] });
+      toast({
+        title: 'Share link revoked',
+        description: 'This invoice is no longer publicly accessible.',
+      });
+    } catch (error) {
+      toast({
+        title: 'Could not revoke share link',
+        description: errorMessage(error),
+        variant: 'error',
+      });
+    } finally {
+      setRevokingShareId(null);
+    }
+  };
+
+  const handleExportGstr1Csv = async () => {
+    if (exportingCsv) return;
+    setExportingCsv(true);
+    try {
+      const allInvoices: Invoice[] = [];
+      let nextPage = 1;
+      let totalPages = 1;
+      do {
+        const params = new URLSearchParams({
+          status: tab,
+          page: String(nextPage),
+          limit: '100',
+        });
+        if (debouncedSearch.trim()) params.set('q', debouncedSearch.trim());
+        const res = await apiFetch<InvoiceListResponse>(`/api/invoices?${params}`);
+        allInvoices.push(...res.invoices);
+        totalPages = Math.max(1, res.pagination.totalPages);
+        nextPage += 1;
+      } while (nextPage <= totalPages);
+
+      if (allInvoices.length === 0) {
+        toast({ title: 'Nothing to export', description: 'No invoices match this filter.' });
+        return;
+      }
+      exportGstr1Csv(allInvoices);
+      toast({
+        title: 'GSTR-1 CSV exported',
+        description: `${allInvoices.length} ${allInvoices.length === 1 ? 'invoice' : 'invoices'} downloaded.`,
+        variant: 'success',
+      });
+    } catch (error) {
+      toast({
+        title: 'Export failed',
+        description: errorMessage(error),
+        variant: 'error',
+      });
+    } finally {
+      setExportingCsv(false);
     }
   };
 
@@ -682,17 +790,8 @@ export function InvoiceList({ initialSearch = '' }: { initialSearch?: string }) 
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeRowIndex, deleteTarget, inspectedInvoice, router, sortedInvoices]);
 
-  const billedPaise = useMemo(
-    () => invoices.reduce((sum, inv) => sum + inv.totalPaise, 0),
-    [invoices],
-  );
-  const collectedPaise = useMemo(
-    () =>
-      invoices
-        .filter((inv) => inv.status === 'paid')
-        .reduce((sum, inv) => sum + inv.totalPaise, 0),
-    [invoices],
-  );
+  const billedPaise = data?.totals?.billedPaise ?? 0;
+  const collectedPaise = data?.totals?.collectedPaise ?? 0;
 
   const sheet3DProps = useMemo(
     () =>
@@ -740,9 +839,10 @@ export function InvoiceList({ initialSearch = '' }: { initialSearch?: string }) 
           <div className="flex flex-wrap items-center gap-2">
             <Button
               size="sm"
-              onClick={() => exportGstr1Csv(invoices)}
-              disabled={invoices.length === 0}
-              icon={<Download className="h-3.5 w-3.5" />}
+              onClick={handleExportGstr1Csv}
+              loading={exportingCsv}
+              disabled={invoices.length === 0 || exportingCsv}
+              icon={!exportingCsv ? <Download className="h-3.5 w-3.5" /> : undefined}
             >
               Export GSTR-1 CSV
             </Button>
@@ -1111,6 +1211,16 @@ export function InvoiceList({ initialSearch = '' }: { initialSearch?: string }) 
                     size="sm"
                     onClick={() => copyShareLink(inspectedInvoice)}
                     loading={sharingId === inspectedInvoice.id}
+                    disabled={
+                      inspectedInvoice.status === 'draft' ||
+                      rotatingShareId === inspectedInvoice.id ||
+                      revokingShareId === inspectedInvoice.id
+                    }
+                    title={
+                      inspectedInvoice.status === 'draft'
+                        ? 'Open invoice before sharing'
+                        : undefined
+                    }
                     icon={
                       sharingId !== inspectedInvoice.id ? (
                         copiedShareId === inspectedInvoice.id ? (
@@ -1124,6 +1234,46 @@ export function InvoiceList({ initialSearch = '' }: { initialSearch?: string }) 
                   >
                     {copiedShareId === inspectedInvoice.id ? 'Copied' : 'Share link'}
                   </Button>
+                  {inspectedInvoice.publicToken && inspectedInvoice.status !== 'draft' && (
+                    <>
+                      <Button
+                        size="sm"
+                        onClick={() => rotateShareLink(inspectedInvoice)}
+                        loading={rotatingShareId === inspectedInvoice.id}
+                        disabled={
+                          sharingId === inspectedInvoice.id ||
+                          revokingShareId === inspectedInvoice.id
+                        }
+                        title="Generate a new share link and invalidate the old one"
+                        icon={
+                          rotatingShareId !== inspectedInvoice.id ? (
+                            <RotateCw className="h-3 w-3" />
+                          ) : undefined
+                        }
+                        className="h-7 px-2.5"
+                      >
+                        Rotate
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={() => revokeShareLink(inspectedInvoice)}
+                        loading={revokingShareId === inspectedInvoice.id}
+                        disabled={
+                          sharingId === inspectedInvoice.id ||
+                          rotatingShareId === inspectedInvoice.id
+                        }
+                        title="Disable the public share link"
+                        icon={
+                          revokingShareId !== inspectedInvoice.id ? (
+                            <Link2Off className="h-3 w-3" />
+                          ) : undefined
+                        }
+                        className="h-7 px-2.5"
+                      >
+                        Revoke
+                      </Button>
+                    </>
+                  )}
                   <Button
                     size="sm"
                     onClick={() => download(inspectedInvoice)}

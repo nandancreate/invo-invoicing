@@ -14,8 +14,8 @@ export type Theme = 'light' | 'dark';
 
 const STORAGE_KEY = 'ledgerly-theme';
 const THEME_COLOR: Record<Theme, string> = {
-  light: '#f5f6f9',
-  dark: '#0b0d12',
+  light: '#F7F6F2',
+  dark: '#111110',
 };
 
 interface ThemeContextValue {

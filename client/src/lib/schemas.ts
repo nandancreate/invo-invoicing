@@ -67,27 +67,6 @@ export const invoiceFormSchema = z
   });
 export type InvoiceFormValues = z.infer<typeof invoiceFormSchema>;
 
-export const businessSettingsSchema = z.object({
-  name: z.string().trim().min(2, 'Enter your name').max(80),
-  businessName: z.string().trim().max(120),
-  businessEmail: z.union([z.literal(''), email]),
-  phone: z.string().trim().max(40),
-  address: z.string().trim().max(500),
-  website: z.string().trim().max(180),
-  gstin: z.string().trim().max(20),
-  signature: z.string().trim().max(120),
-});
-export type BusinessSettingsValues = z.infer<typeof businessSettingsSchema>;
-
-export const bankSettingsSchema = z.object({
-  accountName: z.string().trim().max(120),
-  bankName: z.string().trim().max(120),
-  accountNumber: z.string().trim().max(40),
-  ifsc: z.string().trim().max(20),
-  upiId: z.string().trim().max(120),
-});
-export type BankSettingsValues = z.infer<typeof bankSettingsSchema>;
-
 export const settingsStudioSchema = z.object({
   name: z.string().trim().min(2, 'Enter your name').max(80),
   businessName: z.string().trim().max(120),

@@ -1,7 +1,14 @@
 import PDFDocument from 'pdfkit';
-import type { UserDocument } from '../models/user.js';
+import type { UserBank, UserBusiness } from '../models/user.js';
 import type { InvoiceResponse } from '../services/invoice.js';
 import { formatPaise } from './money.js';
+
+export interface PdfOwnerInput {
+  name: string;
+  email?: string;
+  business?: Partial<UserBusiness>;
+  bank?: Partial<UserBank>;
+}
 
 const PRIMARY = '#2F54EB';
 const INK = '#111827';
@@ -24,19 +31,66 @@ function dateLabel(value: string): string {
 
 export function createInvoicePdf(
   invoice: InvoiceResponse,
-  user: UserDocument,
+  user: PdfOwnerInput,
   stream: NodeJS.WritableStream,
-): void {
-  const doc = new PDFDocument({
-    size: 'A4',
-    margin: 0,
-    info: {
-      Title: `Invoice ${invoice.number}`,
-      Author: user.business?.name || user.name,
-      Subject: invoice.project || `Invoice ${invoice.number}`,
-    },
-  });
-  doc.pipe(stream);
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const doc = new PDFDocument({
+      size: 'A4',
+      margin: 0,
+      info: {
+        Title: `Invoice ${invoice.number}`,
+        Author: user.business?.name || user.name,
+        Subject: invoice.project || `Invoice ${invoice.number}`,
+      },
+    });
+
+    const cleanup = () => {
+      doc.off('error', onError);
+      stream.off('error', onError);
+      stream.off('finish', onFinish);
+      stream.off('close', onClose);
+    };
+
+    const onError = (error: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try {
+        doc.unpipe(stream);
+      } catch {
+        // ignore unpipe failures during error cleanup
+      }
+      reject(error instanceof Error ? error : new Error(String(error)));
+    };
+
+    const onFinish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve();
+    };
+
+    const onClose = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      try {
+        doc.unpipe(stream);
+      } catch {
+        // ignore unpipe failures during close cleanup
+      }
+      reject(new Error('PDF output stream closed before completion'));
+    };
+
+    doc.on('error', onError);
+    stream.on('error', onError);
+    stream.on('finish', onFinish);
+    stream.on('close', onClose);
+
+    try {
+      doc.pipe(stream);
 
   const pageWidth = 595.28;
   const left = 48;
@@ -295,5 +349,9 @@ export function createInvoicePdf(
     .fontSize(7.5)
     .text(invoice.number, 0, footerY + 10, { align: 'right', width: right });
 
-  doc.end();
+      doc.end();
+    } catch (error) {
+      onError(error);
+    }
+  });
 }

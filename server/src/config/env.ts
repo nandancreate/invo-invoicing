@@ -30,6 +30,15 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+  ENABLE_DEMO_WORKSPACE: z
+    .enum(['true', 'false'])
+    .optional()
+    .transform((value) => (value === undefined ? undefined : value === 'true')),
+  GEMINI_API_KEY: z
+    .string()
+    .trim()
+    .optional()
+    .transform((value) => (value ? value : undefined)),
 });
 
 const result = envSchema.safeParse(process.env);
@@ -47,3 +56,4 @@ export const allowedOrigins = env.CLIENT_ORIGIN.split(',')
   .filter(Boolean);
 export const isProduction = env.NODE_ENV === 'production';
 export const isTest = env.NODE_ENV === 'test';
+export const demoWorkspaceEnabled = env.ENABLE_DEMO_WORKSPACE ?? !isProduction;

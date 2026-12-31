@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { formatMoney } from '@/lib/format';
 
 export type PaperSheetItem = {
   id: number;
@@ -37,15 +38,6 @@ export type PaperSheet3DProps = {
   ifsc: string;
   upiId: string;
 };
-
-function formatINR(paise: number): string {
-  return new Intl.NumberFormat('en-IN', {
-    style: 'currency',
-    currency: 'INR',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  }).format(paise / 100);
-}
 
 function drawInvoiceTexture(props: PaperSheet3DProps): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -143,14 +135,14 @@ function drawInvoiceTexture(props: PaperSheet3DProps): THREE.CanvasTexture {
 
       ctx.textAlign = 'right';
       ctx.font = '500 20px "JetBrains Mono", monospace';
-      ctx.fillText(formatINR(item.qty * item.ratePaise), canvas.width - padX - 8, y);
+      ctx.fillText(formatMoney(Math.round(item.qty * item.ratePaise)), canvas.width - padX - 8, y);
 
       y += 24;
       ctx.textAlign = 'left';
       ctx.fillStyle = '#8C8981';
       ctx.font = '400 14px "JetBrains Mono", monospace';
       ctx.fillText(
-        `HSN ${item.hsn} · Qty ${item.qty} × ${formatINR(item.ratePaise)} · GST ${item.gstBps / 100}%`,
+        `HSN ${item.hsn} · Qty ${item.qty} × ${formatMoney(item.ratePaise)} · GST ${item.gstBps / 100}%`,
         padX + 8,
         y,
       );
@@ -187,12 +179,12 @@ function drawInvoiceTexture(props: PaperSheet3DProps): THREE.CanvasTexture {
       y += bold ? 38 : 30;
     };
 
-    drawRow('Taxable subtotal', formatINR(props.subtotalPaise));
+    drawRow('Taxable subtotal', formatMoney(props.subtotalPaise));
     if (props.isIntra) {
-      drawRow('CGST', formatINR(props.cgstPaise));
-      drawRow('SGST', formatINR(props.sgstPaise));
+      drawRow('CGST', formatMoney(props.cgstPaise));
+      drawRow('SGST', formatMoney(props.sgstPaise));
     } else {
-      drawRow('IGST (Inter-state)', formatINR(props.igstPaise));
+      drawRow('IGST (Inter-state)', formatMoney(props.igstPaise));
     }
 
     ctx.strokeStyle = '#141413';
@@ -202,7 +194,7 @@ function drawInvoiceTexture(props: PaperSheet3DProps): THREE.CanvasTexture {
     ctx.lineTo(canvas.width - padX, y - 10);
     ctx.stroke();
     y += 22;
-    drawRow('Total Due', formatINR(props.totalPaise), true);
+    drawRow('Total Due', formatMoney(props.totalPaise), true);
 
     const footY = canvas.height - 130;
     ctx.strokeStyle = '#E4E0D8';
@@ -330,11 +322,52 @@ export function PaperSheet3D(props: PaperSheet3DProps) {
       const renderScene = () => {
         renderer?.render(scene, camera);
       };
-      renderOnceRef.current = renderScene;
 
       let dragging = false;
       let prevX = 0;
       let prevY = 0;
+
+      const cancelTick = () => {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      };
+
+      const isSettled = () =>
+        !dragging &&
+        Math.abs(targetRotY - rotY) <= 0.0005 &&
+        Math.abs(targetRotX - rotX) <= 0.0005;
+
+      const tick = () => {
+        rafId = 0;
+        if (document.hidden) return;
+        const dy = targetRotY - rotY;
+        const dx = targetRotX - rotX;
+        if (!dragging && Math.abs(dy) <= 0.0005 && Math.abs(dx) <= 0.0005) {
+          rotY = targetRotY;
+          rotX = targetRotX;
+          mesh.rotation.set(rotX, rotY, 0);
+          renderScene();
+          return;
+        }
+        rotY += dy * 0.1;
+        rotX += dx * 0.1;
+        mesh.rotation.y = rotY;
+        mesh.rotation.x = rotX;
+        renderScene();
+        rafId = window.requestAnimationFrame(tick);
+      };
+
+      const scheduleTick = () => {
+        if (reduceMotion || rafId || document.hidden || isSettled()) return;
+        rafId = window.requestAnimationFrame(tick);
+      };
+
+      renderOnceRef.current = () => {
+        renderScene();
+        scheduleTick();
+      };
 
       const onPointerDown = (event: PointerEvent) => {
         dragging = true;
@@ -345,6 +378,7 @@ export function PaperSheet3D(props: PaperSheet3DProps) {
         } catch {
           // Ignore synthetic pointer events without an active pointer ID
         }
+        scheduleTick();
       };
 
       const onPointerMove = (event: PointerEvent) => {
@@ -360,6 +394,8 @@ export function PaperSheet3D(props: PaperSheet3DProps) {
           rotX = targetRotX;
           mesh.rotation.set(rotX, rotY, 0);
           renderScene();
+        } else {
+          scheduleTick();
         }
       };
 
@@ -368,15 +404,22 @@ export function PaperSheet3D(props: PaperSheet3DProps) {
         if (canvas.hasPointerCapture(event.pointerId)) {
           canvas.releasePointerCapture(event.pointerId);
         }
+        scheduleTick();
       };
 
       const onContextLost = (event: Event) => {
         event.preventDefault();
-        if (rafId) {
-          window.cancelAnimationFrame(rafId);
-          rafId = 0;
-        }
+        cancelTick();
         setWebglFailed(true);
+      };
+
+      const onVisibilityChange = () => {
+        if (document.hidden) {
+          cancelTick();
+        } else {
+          renderScene();
+          scheduleTick();
+        }
       };
 
       canvas.addEventListener('pointerdown', onPointerDown);
@@ -384,6 +427,7 @@ export function PaperSheet3D(props: PaperSheet3DProps) {
       canvas.addEventListener('pointerup', onPointerUp);
       canvas.addEventListener('pointercancel', onPointerUp);
       canvas.addEventListener('webglcontextlost', onContextLost);
+      document.addEventListener('visibilitychange', onVisibilityChange);
 
       const resize = () => {
         if (!renderer) return;
@@ -392,28 +436,18 @@ export function PaperSheet3D(props: PaperSheet3DProps) {
         camera.aspect = nextW / nextH;
         camera.updateProjectionMatrix();
         renderer.setSize(nextW, nextH, false);
-        if (reduceMotion) renderScene();
+        renderScene();
+        scheduleTick();
       };
       resizeObserver = new ResizeObserver(resize);
       resizeObserver.observe(wrap);
 
-      if (reduceMotion) {
-        renderScene();
-      } else {
-        const tick = () => {
-          rafId = window.requestAnimationFrame(tick);
-          rotY += (targetRotY - rotY) * 0.1;
-          rotX += (targetRotX - rotX) * 0.1;
-          mesh.rotation.y = rotY;
-          mesh.rotation.x = rotX;
-          renderer?.render(scene, camera);
-        };
-        tick();
-      }
+      renderScene();
 
       return () => {
-        if (rafId) window.cancelAnimationFrame(rafId);
+        cancelTick();
         resizeObserver?.disconnect();
+        document.removeEventListener('visibilitychange', onVisibilityChange);
         canvas.removeEventListener('pointerdown', onPointerDown);
         canvas.removeEventListener('pointermove', onPointerMove);
         canvas.removeEventListener('pointerup', onPointerUp);
@@ -474,7 +508,7 @@ export function PaperSheet3D(props: PaperSheet3DProps) {
         <p className="micro-label">Invoice 3D Preview</p>
         <p className="mt-2 text-base font-semibold text-ink">{props.invoiceNumber}</p>
         <p className="mt-1 text-xs text-muted">
-          {props.clientName} · {formatINR(props.totalPaise)}
+          {props.clientName} · {formatMoney(props.totalPaise)}
         </p>
       </div>
     );

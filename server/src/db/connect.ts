@@ -2,18 +2,23 @@ import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 
 let memoryServer: { getUri: () => string; stop: () => Promise<boolean> } | null = null;
+let listenersRegistered = false;
 
 export async function connectDatabase(uri = env.MONGO_URI): Promise<{ memoryFallback: boolean }> {
   mongoose.set('strictQuery', true);
   mongoose.set('sanitizeFilter', true);
 
-  mongoose.connection.on('error', (error) => {
-    console.error('[db] MongoDB connection error:', error instanceof Error ? error.message : error);
-  });
+  if (!listenersRegistered) {
+    listenersRegistered = true;
 
-  mongoose.connection.on('disconnected', () => {
-    console.warn('[db] MongoDB disconnected');
-  });
+    mongoose.connection.on('error', (error) => {
+      console.error('[db] MongoDB connection error:', error instanceof Error ? error.message : error);
+    });
+
+    mongoose.connection.on('disconnected', () => {
+      console.warn('[db] MongoDB disconnected');
+    });
+  }
 
   const opts = {
     serverSelectionTimeoutMS: 10_000,

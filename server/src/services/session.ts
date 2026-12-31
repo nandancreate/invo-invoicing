@@ -4,9 +4,11 @@ import { ApiError } from '../lib/api-error.js';
 import {
   REFRESH_COOKIE,
   clearAuthCookies,
+  generateOpaqueToken,
   hashToken,
   refreshExpiryDate,
   setAuthCookies,
+  setCsrfCookie,
   signAccessToken,
   signRefreshToken,
   verifyRefreshToken,
@@ -35,6 +37,7 @@ export async function createSession(
   });
 
   setAuthCookies(response, signAccessToken(userId), refreshToken);
+  setCsrfCookie(response, generateOpaqueToken());
 }
 
 export async function rotateSession(request: Request, response: Response): Promise<string> {
@@ -51,31 +54,40 @@ export async function rotateSession(request: Request, response: Response): Promi
     throw new ApiError(401, 'Your session has ended. Sign in again.', 'UNAUTHORIZED');
   }
 
-  const existing = await RefreshTokenModel.findOne({
-    jti: payload.jti,
-    user: payload.sub,
-  });
-
-  if (!existing) {
-    await revokeAllSessions(payload.sub);
-    clearAuthCookies(response);
-    throw new ApiError(401, 'Your session has ended. Sign in again.', 'UNAUTHORIZED');
-  }
-
-  if (existing.revokedAt) {
-    // Reuse of a rotated refresh token: revoke every session for this user.
-    await revokeAllSessions(payload.sub);
-    clearAuthCookies(response);
-    throw new ApiError(401, 'Your session has ended. Sign in again.', 'UNAUTHORIZED');
-  }
-
-  if (existing.expiresAt.getTime() <= Date.now() || hashToken(rawToken) !== existing.tokenHash) {
-    await RefreshTokenModel.updateOne({ _id: existing._id }, { $set: { revokedAt: new Date() } });
-    clearAuthCookies(response);
-    throw new ApiError(401, 'Your session has ended. Sign in again.', 'UNAUTHORIZED');
-  }
-
   const next = signRefreshToken(payload.sub);
+  const claimed = await RefreshTokenModel.findOneAndUpdate(
+    {
+      jti: payload.jti,
+      user: payload.sub,
+      tokenHash: hashToken(rawToken),
+      revokedAt: mongoose.trusted({ $exists: false }),
+      expiresAt: mongoose.trusted({ $gt: new Date() }),
+    },
+    { $set: { revokedAt: new Date(), replacedByJti: next.jti } },
+    { returnDocument: 'before' },
+  );
+
+  if (!claimed) {
+    const existing = await RefreshTokenModel.findOne({
+      jti: payload.jti,
+      user: payload.sub,
+    });
+
+    if (!existing || existing.revokedAt) {
+      // Reuse of a rotated refresh token or unknown jti: revoke every session for this user.
+      await revokeAllSessions(payload.sub);
+      clearAuthCookies(response);
+      throw new ApiError(401, 'Your session has ended. Sign in again.', 'UNAUTHORIZED');
+    }
+
+    await RefreshTokenModel.updateOne(
+      { _id: existing._id, revokedAt: mongoose.trusted({ $exists: false }) },
+      { $set: { revokedAt: new Date() } },
+    );
+    clearAuthCookies(response);
+    throw new ApiError(401, 'Your session has ended. Sign in again.', 'UNAUTHORIZED');
+  }
+
   await RefreshTokenModel.create({
     user: payload.sub,
     jti: next.jti,
@@ -83,12 +95,9 @@ export async function rotateSession(request: Request, response: Response): Promi
     expiresAt: refreshExpiryDate(),
     ...requestMeta(request),
   });
-  await RefreshTokenModel.updateOne(
-    { _id: existing._id },
-    { $set: { revokedAt: new Date(), replacedByJti: next.jti } },
-  );
 
   setAuthCookies(response, signAccessToken(payload.sub), next.token);
+  setCsrfCookie(response, generateOpaqueToken());
   return payload.sub;
 }
 

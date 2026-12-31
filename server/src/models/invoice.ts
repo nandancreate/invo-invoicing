@@ -1,4 +1,3 @@
-import { randomBytes } from 'node:crypto';
 import { Schema, Types, model, type HydratedDocument } from 'mongoose';
 
 export const GST_MODES = ['intra', 'inter', 'none'] as const;
@@ -82,7 +81,6 @@ const invoiceSchema = new Schema<Invoice>(
     publicToken: {
       type: String,
       trim: true,
-      default: () => randomBytes(16).toString('base64url'),
     },
   },
   { timestamps: true },

@@ -227,11 +227,52 @@ export function ClientTaxCard3D(props: ClientTaxCard3DProps) {
       const renderScene = () => {
         renderer?.render(scene, camera);
       };
-      renderOnceRef.current = renderScene;
 
       let dragging = false;
       let prevX = 0;
       let prevY = 0;
+
+      const cancelTick = () => {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      };
+
+      const isSettled = () =>
+        !dragging &&
+        Math.abs(targetRotY - rotY) <= 0.0005 &&
+        Math.abs(targetRotX - rotX) <= 0.0005;
+
+      const tick = () => {
+        rafId = 0;
+        if (document.hidden) return;
+        const dy = targetRotY - rotY;
+        const dx = targetRotX - rotX;
+        if (!dragging && Math.abs(dy) <= 0.0005 && Math.abs(dx) <= 0.0005) {
+          rotY = targetRotY;
+          rotX = targetRotX;
+          mesh.rotation.set(rotX, rotY, 0);
+          renderScene();
+          return;
+        }
+        rotY += dy * 0.1;
+        rotX += dx * 0.1;
+        mesh.rotation.y = rotY;
+        mesh.rotation.x = rotX;
+        renderScene();
+        rafId = window.requestAnimationFrame(tick);
+      };
+
+      const scheduleTick = () => {
+        if (reduceMotion || rafId || document.hidden || isSettled()) return;
+        rafId = window.requestAnimationFrame(tick);
+      };
+
+      renderOnceRef.current = () => {
+        renderScene();
+        scheduleTick();
+      };
 
       const onPointerDown = (event: PointerEvent) => {
         dragging = true;
@@ -242,6 +283,7 @@ export function ClientTaxCard3D(props: ClientTaxCard3DProps) {
         } catch {
           // Ignore synthetic pointer events without an active pointer ID
         }
+        scheduleTick();
       };
 
       const onPointerMove = (event: PointerEvent) => {
@@ -257,6 +299,8 @@ export function ClientTaxCard3D(props: ClientTaxCard3DProps) {
           rotX = targetRotX;
           mesh.rotation.set(rotX, rotY, 0);
           renderScene();
+        } else {
+          scheduleTick();
         }
       };
 
@@ -265,15 +309,22 @@ export function ClientTaxCard3D(props: ClientTaxCard3DProps) {
         if (canvas.hasPointerCapture(event.pointerId)) {
           canvas.releasePointerCapture(event.pointerId);
         }
+        scheduleTick();
       };
 
       const onContextLost = (event: Event) => {
         event.preventDefault();
-        if (rafId) {
-          window.cancelAnimationFrame(rafId);
-          rafId = 0;
-        }
+        cancelTick();
         setWebglFailed(true);
+      };
+
+      const onVisibilityChange = () => {
+        if (document.hidden) {
+          cancelTick();
+        } else {
+          renderScene();
+          scheduleTick();
+        }
       };
 
       canvas.addEventListener('pointerdown', onPointerDown);
@@ -281,6 +332,7 @@ export function ClientTaxCard3D(props: ClientTaxCard3DProps) {
       canvas.addEventListener('pointerup', onPointerUp);
       canvas.addEventListener('pointercancel', onPointerUp);
       canvas.addEventListener('webglcontextlost', onContextLost);
+      document.addEventListener('visibilitychange', onVisibilityChange);
 
       const resize = () => {
         if (!renderer) return;
@@ -289,28 +341,18 @@ export function ClientTaxCard3D(props: ClientTaxCard3DProps) {
         camera.aspect = nextW / nextH;
         camera.updateProjectionMatrix();
         renderer.setSize(nextW, nextH, false);
-        if (reduceMotion) renderScene();
+        renderScene();
+        scheduleTick();
       };
       resizeObserver = new ResizeObserver(resize);
       resizeObserver.observe(wrap);
 
-      if (reduceMotion) {
-        renderScene();
-      } else {
-        const tick = () => {
-          rafId = window.requestAnimationFrame(tick);
-          rotY += (targetRotY - rotY) * 0.1;
-          rotX += (targetRotX - rotX) * 0.1;
-          mesh.rotation.y = rotY;
-          mesh.rotation.x = rotX;
-          renderer?.render(scene, camera);
-        };
-        tick();
-      }
+      renderScene();
 
       return () => {
-        if (rafId) window.cancelAnimationFrame(rafId);
+        cancelTick();
         resizeObserver?.disconnect();
+        document.removeEventListener('visibilitychange', onVisibilityChange);
         canvas.removeEventListener('pointerdown', onPointerDown);
         canvas.removeEventListener('pointermove', onPointerMove);
         canvas.removeEventListener('pointerup', onPointerUp);

@@ -28,6 +28,7 @@ export function HeroDraftingPlane() {
     let lineMat: THREE.LineBasicMaterial | null = null;
     let accentMat: THREE.LineBasicMaterial | null = null;
     let resizeObserver: ResizeObserver | null = null;
+    let intersectionObserver: IntersectionObserver | null = null;
     let themeObserver: MutationObserver | null = null;
     let rafId = 0;
 
@@ -80,6 +81,46 @@ export function HeroDraftingPlane() {
       group.rotation.x = -0.18;
       scene.add(group);
 
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+
+      let targetRotY = 0;
+      let targetRotX = -0.18;
+      let inView = true;
+
+      const cancelTick = () => {
+        if (rafId) {
+          window.cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      };
+
+      const isSettled = () =>
+        Math.abs(targetRotY - group.rotation.y) <= 0.0005 &&
+        Math.abs(targetRotX - group.rotation.x) <= 0.0005;
+
+      const tick = () => {
+        rafId = 0;
+        if (document.hidden || !inView) return;
+        const dy = targetRotY - group.rotation.y;
+        const dx = targetRotX - group.rotation.x;
+        if (Math.abs(dy) <= 0.0005 && Math.abs(dx) <= 0.0005) {
+          group.rotation.y = targetRotY;
+          group.rotation.x = targetRotX;
+          renderer?.render(scene, camera);
+          return;
+        }
+        group.rotation.y += dy * 0.06;
+        group.rotation.x += dx * 0.06;
+        renderer?.render(scene, camera);
+        rafId = window.requestAnimationFrame(tick);
+      };
+
+      const scheduleTick = () => {
+        if (reduceMotion || rafId || document.hidden || !inView || isSettled()) return;
+        rafId = window.requestAnimationFrame(tick);
+      };
+
       const resize = () => {
         if (!renderer) return;
         const w = wrap.clientWidth || 500;
@@ -87,11 +128,41 @@ export function HeroDraftingPlane() {
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h, false);
+        renderer.render(scene, camera);
+        scheduleTick();
       };
       resize();
 
       resizeObserver = new ResizeObserver(resize);
       resizeObserver.observe(wrap);
+
+      if (typeof IntersectionObserver !== 'undefined') {
+        intersectionObserver = new IntersectionObserver(
+          (entries) => {
+            const entry = entries[0];
+            if (!entry) return;
+            inView = entry.isIntersecting;
+            if (inView && !document.hidden) {
+              renderer?.render(scene, camera);
+              scheduleTick();
+            } else {
+              cancelTick();
+            }
+          },
+          { threshold: 0 },
+        );
+        intersectionObserver.observe(wrap);
+      }
+
+      const onVisibilityChange = () => {
+        if (document.hidden) {
+          cancelTick();
+        } else if (inView) {
+          renderer?.render(scene, camera);
+          scheduleTick();
+        }
+      };
+      document.addEventListener('visibilitychange', onVisibilityChange);
 
       themeObserver = new MutationObserver(() => {
         if (lineMat) {
@@ -101,17 +172,13 @@ export function HeroDraftingPlane() {
           accentMat.color.set(readThemeColor(['--accent', '--paid'], '#2B6B4F'));
         }
         if (renderer) renderer.render(scene, camera);
+        scheduleTick();
       });
       themeObserver.observe(document.documentElement, {
         attributes: true,
         attributeFilter: ['data-theme', 'class'],
       });
 
-      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      const finePointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-
-      let targetRotY = 0;
-      let targetRotX = -0.18;
       const stageEl = wrap.parentElement;
 
       const onPointerMove = (event: PointerEvent) => {
@@ -121,11 +188,13 @@ export function HeroDraftingPlane() {
         const ny = (event.clientY - rect.top) / rect.height - 0.5;
         targetRotY = nx * 0.14;
         targetRotX = -0.18 + ny * 0.1;
+        scheduleTick();
       };
 
       const onPointerLeave = () => {
         targetRotY = 0;
         targetRotX = -0.18;
+        scheduleTick();
       };
 
       if (stageEl && finePointer && !reduceMotion) {
@@ -135,29 +204,18 @@ export function HeroDraftingPlane() {
 
       const onContextLost = (event: Event) => {
         event.preventDefault();
-        if (rafId) {
-          window.cancelAnimationFrame(rafId);
-          rafId = 0;
-        }
+        cancelTick();
       };
       canvas.addEventListener('webglcontextlost', onContextLost);
 
-      if (reduceMotion) {
-        renderer.render(scene, camera);
-      } else {
-        const tick = () => {
-          rafId = window.requestAnimationFrame(tick);
-          group.rotation.y += (targetRotY - group.rotation.y) * 0.06;
-          group.rotation.x += (targetRotX - group.rotation.x) * 0.06;
-          renderer?.render(scene, camera);
-        };
-        tick();
-      }
+      renderer.render(scene, camera);
 
       return () => {
-        if (rafId) window.cancelAnimationFrame(rafId);
+        cancelTick();
         resizeObserver?.disconnect();
+        intersectionObserver?.disconnect();
         themeObserver?.disconnect();
+        document.removeEventListener('visibilitychange', onVisibilityChange);
         canvas.removeEventListener('webglcontextlost', onContextLost);
         if (stageEl) {
           stageEl.removeEventListener('pointermove', onPointerMove);
@@ -172,6 +230,7 @@ export function HeroDraftingPlane() {
     } catch {
       // Graceful fallback when WebGL is unavailable
       resizeObserver?.disconnect();
+      intersectionObserver?.disconnect();
       themeObserver?.disconnect();
       gridGeo?.dispose();
       tickGeo?.dispose();

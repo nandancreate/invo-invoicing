@@ -33,6 +33,10 @@ function readCookie(name: string): string | undefined {
   return match ? decodeURIComponent(match.split('=').slice(1).join('=')) : undefined;
 }
 
+export function clearCsrfToken(): void {
+  inMemoryCsrfToken = undefined;
+}
+
 export async function ensureCsrfToken(force = false): Promise<string> {
   if (force) {
     inMemoryCsrfToken = undefined;
@@ -82,13 +86,17 @@ async function parseError(response: Response): Promise<ApiError> {
 async function refreshSession(): Promise<boolean> {
   if (!refreshRequest) {
     refreshRequest = (async () => {
-      const csrf = await ensureCsrfToken();
-      const response = await fetch(buildApiUrl('/api/auth/refresh'), {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'x-csrf-token': csrf },
-      });
-      return response.ok;
+      const csrf = await ensureCsrfToken(true);
+      try {
+        const response = await fetch(buildApiUrl('/api/auth/refresh'), {
+          method: 'POST',
+          credentials: 'include',
+          headers: { 'x-csrf-token': csrf },
+        });
+        return response.ok;
+      } finally {
+        inMemoryCsrfToken = undefined;
+      }
     })().finally(() => {
       refreshRequest = null;
     });
@@ -125,6 +133,7 @@ export async function apiRaw(path: string, options: ApiOptions = {}): Promise<Re
     if (refreshed) {
       return apiRaw(path, { ...options, authRetry: false });
     }
+    clearCsrfToken();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('ledgerly:session-expired'));
     }
@@ -159,5 +168,5 @@ export async function downloadInvoicePdf(invoiceId: string, invoiceNumber: strin
   document.body.appendChild(anchor);
   anchor.click();
   anchor.remove();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

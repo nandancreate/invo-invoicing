@@ -109,10 +109,20 @@ authRouter.post('/logout', async (request, response) => {
   response.status(204).end();
 });
 
+export function isDemoWorkspaceEnabled(): boolean {
+  if (process.env.ENABLE_DEMO_WORKSPACE !== undefined) {
+    return process.env.ENABLE_DEMO_WORKSPACE === 'true';
+  }
+  return process.env.NODE_ENV !== 'production';
+}
+
 authRouter.post('/workspace', async (request, response) => {
-  let user =
-    (await UserModel.findOne({ email: 'demo@ledgerly.app' })) ??
-    (await UserModel.findOne().sort({ createdAt: 1 }));
+  if (!isDemoWorkspaceEnabled()) {
+    response.status(404).json({ message: 'API route not found' });
+    return;
+  }
+
+  let user = await UserModel.findOne({ email: 'demo@ledgerly.app' });
 
   if (!user) {
     try {
@@ -168,11 +178,15 @@ authRouter.post('/forgot-password', resetLimiter, async (request, response) => {
 
 authRouter.post('/reset-password', resetLimiter, async (request, response) => {
   const input = resetPasswordSchema.parse(request.body);
-  const reset = await PasswordResetTokenModel.findOne({
-    tokenHash: hashToken(input.token),
-    usedAt: mongoose.trusted({ $exists: false }),
-    expiresAt: mongoose.trusted({ $gt: new Date() }),
-  });
+  const reset = await PasswordResetTokenModel.findOneAndUpdate(
+    {
+      tokenHash: hashToken(input.token),
+      usedAt: mongoose.trusted({ $exists: false }),
+      expiresAt: mongoose.trusted({ $gt: new Date() }),
+    },
+    { $set: { usedAt: new Date() } },
+    { returnDocument: 'after' },
+  );
 
   if (!reset) {
     throw new ApiError(400, 'This reset link is invalid or has expired. Request a new one.');
@@ -183,7 +197,6 @@ authRouter.post('/reset-password', resetLimiter, async (request, response) => {
 
   user.passwordHash = await hashPassword(input.password);
   await user.save();
-  await reset.updateOne({ $set: { usedAt: new Date() } });
   await PasswordResetTokenModel.deleteMany({
     user: user._id,
     _id: mongoose.trusted({ $ne: reset._id }),

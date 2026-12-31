@@ -302,6 +302,10 @@ export async function seedDemoWorkspace() {
   });
 
   await InvoiceModel.insertMany(invoiceDocs);
+  await UserModel.updateOne(
+    { _id: user._id },
+    { $set: { nextInvoiceSeq: 1001 + invoiceDocs.length } },
+  );
 
   console.log('[seed] Demo workspace created');
   console.log(`[seed] Email: ${DEMO_EMAIL}`);

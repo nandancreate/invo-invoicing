@@ -1,8 +1,9 @@
 'use client';
 
+import { usePathname } from 'next/navigation';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { apiFetch } from '@/lib/api';
+import { ApiError, apiFetch, clearCsrfToken } from '@/lib/api';
 import type { User } from '@/types';
 
 type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
@@ -20,16 +21,31 @@ interface AuthContextValue {
   logout: () => Promise<void>;
   setUser: (user: User) => void;
   refreshUser: () => Promise<void>;
+  ensureAppSession: () => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+const PUBLIC_OR_AUTH_PREFIXES = ['/p', '/login', '/register', '/forgot-password', '/reset-password'];
+
+function isPublicOrAuthPath(pathname: string | null): boolean {
+  if (!pathname || pathname === '/') return true;
+  return PUBLIC_OR_AUTH_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+  );
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUserState] = useState<User | null>(null);
   const [status, setStatus] = useState<AuthStatus>('loading');
+  const pathname = usePathname();
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
   const queryClient = useQueryClient();
   const mountedRef = useRef(true);
-  const sessionRequestRef = useRef<Promise<void> | null>(null);
+  const workspaceUnavailableRef = useRef(false);
+  const loggedOutRef = useRef(false);
+  const sessionRequestRef = useRef<Promise<boolean> | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -38,60 +54,123 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const ensureWorkspaceSession = useCallback(async () => {
+  const tryWorkspaceSession = useCallback(async (): Promise<boolean> => {
+    if (loggedOutRef.current || workspaceUnavailableRef.current) {
+      if (mountedRef.current) {
+        setUserState(null);
+        setStatus('unauthenticated');
+      }
+      return false;
+    }
+
+    try {
+      const data = await apiFetch<{ user: User }>('/api/auth/workspace', {
+        method: 'POST',
+        authRetry: false,
+      });
+      if (mountedRef.current) {
+        setUserState(data.user);
+        setStatus('authenticated');
+      }
+      return true;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) {
+        workspaceUnavailableRef.current = true;
+      }
+      if (mountedRef.current) {
+        setUserState(null);
+        setStatus('unauthenticated');
+      }
+      return false;
+    }
+  }, []);
+
+  const ensureAppSession = useCallback(async (): Promise<boolean> => {
+    if (loggedOutRef.current || workspaceUnavailableRef.current) {
+      return false;
+    }
+
     if (!sessionRequestRef.current) {
       sessionRequestRef.current = (async () => {
-        let nextUser: User;
+        if (loggedOutRef.current || workspaceUnavailableRef.current) {
+          return false;
+        }
         try {
-          const data = await apiFetch<{ user: User }>('/api/auth/me');
-          nextUser = data.user;
+          const data = await apiFetch<{ user: User }>('/api/auth/me', { authRetry: false });
+          if (mountedRef.current) {
+            setUserState(data.user);
+            setStatus('authenticated');
+          }
+          return true;
         } catch {
-          const data = await apiFetch<{ user: User }>('/api/auth/workspace', {
-            method: 'POST',
-          });
-          nextUser = data.user;
+          // Fall through to workspace activation when available
         }
-        if (mountedRef.current) {
-          setUserState(nextUser);
-          setStatus('authenticated');
-        }
+        return tryWorkspaceSession();
       })().finally(() => {
         sessionRequestRef.current = null;
       });
     }
+
     return sessionRequestRef.current;
-  }, []);
+  }, [tryWorkspaceSession]);
 
   const refreshUser = useCallback(async () => {
-    await ensureWorkspaceSession();
-  }, [ensureWorkspaceSession]);
+    loggedOutRef.current = false;
+    await ensureAppSession();
+  }, [ensureAppSession]);
 
   useEffect(() => {
-    ensureWorkspaceSession().catch(() => {
-      if (!mountedRef.current) return;
-      setUserState(null);
-      setStatus('unauthenticated');
-    });
-  }, [ensureWorkspaceSession]);
+    const bootstrap = async () => {
+      try {
+        const data = await apiFetch<{ user: User }>('/api/auth/me', { authRetry: false });
+        if (mountedRef.current) {
+          setUserState(data.user);
+          setStatus('authenticated');
+        }
+        return;
+      } catch {
+        // Not currently authenticated
+      }
+
+      if (isPublicOrAuthPath(pathnameRef.current)) {
+        if (mountedRef.current) {
+          setUserState(null);
+          setStatus('unauthenticated');
+        }
+        return;
+      }
+
+      await tryWorkspaceSession();
+    };
+    void bootstrap();
+  }, [tryWorkspaceSession]);
 
   useEffect(() => {
     const onExpired = () => {
       queryClient.clear();
-      ensureWorkspaceSession().catch(() => {
-        if (!mountedRef.current) return;
-        setUserState(null);
-        setStatus('unauthenticated');
-      });
+      if (
+        loggedOutRef.current ||
+        workspaceUnavailableRef.current ||
+        isPublicOrAuthPath(pathnameRef.current)
+      ) {
+        if (mountedRef.current) {
+          setUserState(null);
+          setStatus('unauthenticated');
+        }
+        return;
+      }
+      void tryWorkspaceSession();
     };
     window.addEventListener('ledgerly:session-expired', onExpired);
     return () => window.removeEventListener('ledgerly:session-expired', onExpired);
-  }, [ensureWorkspaceSession, queryClient]);
+  }, [queryClient, tryWorkspaceSession]);
 
   const login = useCallback(async (input: { email: string; password: string }) => {
     const data = await apiFetch<{ user: User }>('/api/auth/login', {
       method: 'POST',
       body: input,
     });
+    loggedOutRef.current = false;
     setUserState(data.user);
     setStatus('authenticated');
   }, []);
@@ -102,6 +181,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         method: 'POST',
         body: input,
       });
+      loggedOutRef.current = false;
       setUserState(data.user);
       setStatus('authenticated');
     },
@@ -109,22 +189,34 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    await apiFetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    loggedOutRef.current = true;
+    await apiFetch('/api/auth/logout', { method: 'POST', authRetry: false }).catch(() => {});
+    clearCsrfToken();
     queryClient.clear();
-    await ensureWorkspaceSession().catch(() => {
+    if (mountedRef.current) {
       setUserState(null);
       setStatus('unauthenticated');
-    });
-  }, [ensureWorkspaceSession, queryClient]);
+    }
+  }, [queryClient]);
 
   const setUser = useCallback((next: User) => {
+    loggedOutRef.current = false;
     setUserState(next);
     setStatus('authenticated');
   }, []);
 
   const value = useMemo(
-    () => ({ user, status, login, register, logout, setUser, refreshUser }),
-    [user, status, login, register, logout, setUser, refreshUser],
+    () => ({
+      user,
+      status,
+      login,
+      register,
+      logout,
+      setUser,
+      refreshUser,
+      ensureAppSession,
+    }),
+    [user, status, login, register, logout, setUser, refreshUser, ensureAppSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

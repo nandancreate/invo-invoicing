@@ -13,14 +13,18 @@ import {
   parseDateOnly,
 } from '../schemas/invoice.js';
 import {
+  allocateInvoiceNumber,
   assertOwnedClient,
+  buildInvoiceAggregateMatch,
   buildInvoiceSearchFilter,
   calculateForWrite,
   duplicateNumberError,
   findOwnedInvoice,
   generateInvoiceNumber,
   isDuplicateKeyError,
+  startOfTodayUtc,
   statusMatch,
+  syncInvoiceSequence,
   toInvoiceResponse,
 } from '../services/invoice.js';
 
@@ -30,16 +34,56 @@ invoicesRouter.use(requireAuth);
 
 invoicesRouter.get('/', async (request, response) => {
   const query = invoiceQuerySchema.parse(request.query);
-  const baseFilter = await buildInvoiceSearchFilter(request.userId!, query.q, query.clientId);
+  const today = startOfTodayUtc();
+  const [baseFilter, aggregateMatch] = await Promise.all([
+    buildInvoiceSearchFilter(request.userId!, query.q, query.clientId),
+    buildInvoiceAggregateMatch(request.userId!, query.q, query.clientId),
+  ]);
   const listFilter = { ...baseFilter, ...statusMatch(query.status) };
 
-  const [all, drafts, open, paid, pastDue, total, invoices] = await Promise.all([
+  const [all, drafts, open, paid, pastDue, total, totalsRows, invoices] = await Promise.all([
     InvoiceModel.countDocuments(baseFilter),
     InvoiceModel.countDocuments({ ...baseFilter, ...statusMatch('draft') }),
     InvoiceModel.countDocuments({ ...baseFilter, ...statusMatch('open') }),
     InvoiceModel.countDocuments({ ...baseFilter, ...statusMatch('paid') }),
     InvoiceModel.countDocuments({ ...baseFilter, ...statusMatch('past_due') }),
     InvoiceModel.countDocuments(listFilter),
+    InvoiceModel.aggregate<{
+      _id: null;
+      billedPaise: number;
+      collectedPaise: number;
+      openPaise: number;
+      pastDuePaise: number;
+    }>([
+      { $match: aggregateMatch },
+      {
+        $group: {
+          _id: null,
+          billedPaise: { $sum: '$totalPaise' },
+          collectedPaise: {
+            $sum: { $cond: [{ $eq: ['$status', 'paid'] }, '$totalPaise', 0] },
+          },
+          openPaise: {
+            $sum: {
+              $cond: [
+                { $and: [{ $eq: ['$status', 'open'] }, { $gte: ['$dueDate', today] }] },
+                '$totalPaise',
+                0,
+              ],
+            },
+          },
+          pastDuePaise: {
+            $sum: {
+              $cond: [
+                { $and: [{ $eq: ['$status', 'open'] }, { $lt: ['$dueDate', today] }] },
+                '$totalPaise',
+                0,
+              ],
+            },
+          },
+        },
+      },
+    ]),
     InvoiceModel.find(listFilter)
       .sort({ issueDate: -1, createdAt: -1 })
       .skip((query.page - 1) * query.limit)
@@ -47,17 +91,68 @@ invoicesRouter.get('/', async (request, response) => {
       .populate('client'),
   ]);
 
+  const totalsRow = totalsRows[0];
   response.json({
     invoices: invoices.map((invoice) =>
       toInvoiceResponse(invoice as unknown as import('../models/invoice.js').InvoiceDocument),
     ),
     counts: { all, draft: drafts, open, paid, pastDue },
+    totals: {
+      billedPaise: totalsRow?.billedPaise ?? 0,
+      collectedPaise: totalsRow?.collectedPaise ?? 0,
+      openPaise: totalsRow?.openPaise ?? 0,
+      pastDuePaise: totalsRow?.pastDuePaise ?? 0,
+    },
     pagination: {
       page: query.page,
       limit: query.limit,
       total,
       totalPages: Math.max(1, Math.ceil(total / query.limit)),
     },
+  });
+});
+
+invoicesRouter.get('/summary', async (request, response) => {
+  const today = startOfTodayUtc();
+  const [row] = await InvoiceModel.aggregate<{
+    _id: null;
+    collectedPaise: number;
+    openPaise: number;
+    pastDuePaise: number;
+  }>([
+    { $match: { owner: new Types.ObjectId(request.userId) } },
+    {
+      $group: {
+        _id: null,
+        collectedPaise: {
+          $sum: { $cond: [{ $eq: ['$status', 'paid'] }, '$totalPaise', 0] },
+        },
+        openPaise: {
+          $sum: {
+            $cond: [
+              { $and: [{ $eq: ['$status', 'open'] }, { $gte: ['$dueDate', today] }] },
+              '$totalPaise',
+              0,
+            ],
+          },
+        },
+        pastDuePaise: {
+          $sum: {
+            $cond: [
+              { $and: [{ $eq: ['$status', 'open'] }, { $lt: ['$dueDate', today] }] },
+              '$totalPaise',
+              0,
+            ],
+          },
+        },
+      },
+    },
+  ]);
+
+  response.json({
+    collectedPaise: row?.collectedPaise ?? 0,
+    openPaise: row?.openPaise ?? 0,
+    pastDuePaise: row?.pastDuePaise ?? 0,
   });
 });
 
@@ -91,18 +186,29 @@ invoicesRouter.post('/', async (request, response) => {
   };
 
   let invoice;
-  try {
-    const number = input.number || (await generateInvoiceNumber(request.userId!));
-    invoice = await create(number);
-  } catch (error) {
-    if (isDuplicateKeyError(error) && !input.number) {
-      invoice = await create(await generateInvoiceNumber(request.userId!));
-    } else if (isDuplicateKeyError(error)) {
-      throw duplicateNumberError();
-    } else {
+  if (input.number) {
+    try {
+      invoice = await create(input.number);
+    } catch (error) {
+      if (isDuplicateKeyError(error)) throw duplicateNumberError();
       throw error;
     }
+  } else {
+    const maxAttempts = 25;
+    for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+      try {
+        const number = await allocateInvoiceNumber(request.userId!);
+        invoice = await create(number);
+        break;
+      } catch (error) {
+        if (!isDuplicateKeyError(error)) throw error;
+        if (attempt === maxAttempts - 1) throw duplicateNumberError();
+        await syncInvoiceSequence(request.userId!);
+      }
+    }
   }
+
+  if (!invoice) throw duplicateNumberError();
 
   await invoice.populate('client');
   response
@@ -180,11 +286,33 @@ invoicesRouter.post('/:id/mark-paid', async (request, response) => {
 
 invoicesRouter.post('/:id/share', async (request, response) => {
   const invoice = await findOwnedInvoice(request.userId!, request.params.id);
+  if (invoice.status === 'draft') {
+    throw new ApiError(400, 'Open or mark this invoice paid before sharing a public link');
+  }
   if (!invoice.publicToken) {
     invoice.publicToken = randomBytes(16).toString('base64url');
     await invoice.save();
   }
   response.json({ publicToken: invoice.publicToken });
+});
+
+invoicesRouter.post('/:id/share/rotate', async (request, response) => {
+  const invoice = await findOwnedInvoice(request.userId!, request.params.id);
+  if (invoice.status === 'draft') {
+    throw new ApiError(400, 'Open or mark this invoice paid before sharing a public link');
+  }
+  invoice.publicToken = randomBytes(16).toString('base64url');
+  await invoice.save();
+  response.json({ publicToken: invoice.publicToken });
+});
+
+invoicesRouter.delete('/:id/share', async (request, response) => {
+  const invoice = await findOwnedInvoice(request.userId!, request.params.id);
+  await InvoiceModel.updateOne(
+    { _id: invoice._id, owner: request.userId },
+    { $unset: { publicToken: 1 } },
+  );
+  response.status(204).end();
 });
 
 invoicesRouter.delete('/:id', async (request, response) => {
@@ -202,13 +330,26 @@ invoicesRouter.get('/:id/pdf', async (request, response) => {
   const owner = await UserModel.findById(invoice.owner);
   if (!owner) throw new ApiError(404, 'Invoice owner not found');
 
+  const invoiceResponse = toInvoiceResponse(
+    invoice as unknown as import('../models/invoice.js').InvoiceDocument,
+  );
   const safeNumber = invoice.number.replace(/[^A-Z0-9_-]/gi, '-');
   response.setHeader('Content-Type', 'application/pdf');
   response.setHeader('Content-Disposition', `attachment; filename="${safeNumber}.pdf"`);
   response.setHeader('Cache-Control', 'private, no-store');
-  createInvoicePdf(
-    toInvoiceResponse(invoice as unknown as import('../models/invoice.js').InvoiceDocument),
-    owner,
-    response,
-  );
+
+  try {
+    await createInvoicePdf(invoiceResponse, owner, response);
+  } catch (error) {
+    if (!response.headersSent) {
+      response.removeHeader('Content-Type');
+      response.removeHeader('Content-Disposition');
+      response.removeHeader('Cache-Control');
+      throw error;
+    }
+    console.error('[pdf] Failed mid-stream for invoice PDF:', error);
+    if (!response.writableEnded) {
+      response.end();
+    }
+  }
 });

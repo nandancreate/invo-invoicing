@@ -77,11 +77,3 @@ export function formatPaise(paise: number): string {
     maximumFractionDigits: 2,
   });
 }
-
-export function paiseToRupees(paise: number): number {
-  return Math.round(paise) / 100;
-}
-
-export function rupeesToPaise(rupees: number): number {
-  return Math.round((Number.isFinite(rupees) ? rupees : 0) * 100);
-}

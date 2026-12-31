@@ -4,11 +4,11 @@ import { calculateInvoiceTotals, type GstMode } from '../lib/money.js';
 import { ClientModel, type ClientDocument } from '../models/client.js';
 import {
   InvoiceModel,
-  type Invoice,
   type InvoiceDocument,
   type InvoiceItem,
   type InvoiceStatus,
 } from '../models/invoice.js';
+import { UserModel } from '../models/user.js';
 import { parseDateOnly } from '../schemas/invoice.js';
 
 export function startOfTodayUtc(): Date {
@@ -25,7 +25,8 @@ export function escapeRegex(value: string): string {
 }
 
 export function toInvoiceResponse(invoice: InvoiceDocument) {
-  const client = invoice.client as unknown as ClientDocument;
+  const client = invoice.client as unknown as ClientDocument | null | undefined;
+  if (!client) throw new ApiError(500, 'Invoice client missing');
   const pastDue = isPastDue(invoice.status, invoice.dueDate);
   return {
     id: invoice._id.toString(),
@@ -84,9 +85,74 @@ export async function assertOwnedClient(
   return client;
 }
 
+async function maxExistingInvoiceSequence(ownerId: string): Promise<number> {
+  const existingInvoices = await InvoiceModel.find({
+    owner: ownerId,
+    number: /^INV-\d+$/,
+  })
+    .select('number')
+    .lean();
+
+  let maxSeq = 0;
+  for (const doc of existingInvoices) {
+    const match = /^INV-(\d+)$/.exec(doc.number);
+    if (match?.[1]) {
+      const parsed = Number.parseInt(match[1], 10);
+      if (Number.isSafeInteger(parsed) && parsed > maxSeq) {
+        maxSeq = parsed;
+      }
+    }
+  }
+  return maxSeq;
+}
+
+export async function syncInvoiceSequence(ownerId: string): Promise<number> {
+  const [count, maxExistingInvNum] = await Promise.all([
+    InvoiceModel.countDocuments({ owner: ownerId }),
+    maxExistingInvoiceSequence(ownerId),
+  ]);
+  const nextFloor = Math.max(1001 + count, maxExistingInvNum + 1);
+  await UserModel.updateOne({ _id: ownerId }, { $max: { nextInvoiceSeq: nextFloor } });
+  return nextFloor;
+}
+
+export async function allocateInvoiceNumber(ownerId: string): Promise<string> {
+  const existingUser = await UserModel.findById(ownerId).select('nextInvoiceSeq').lean();
+  if (!existingUser) throw new ApiError(401, 'Account not found', 'UNAUTHORIZED');
+  if (existingUser.nextInvoiceSeq === undefined || existingUser.nextInvoiceSeq < 1001) {
+    await syncInvoiceSequence(ownerId);
+  }
+
+  let updated = await UserModel.findOneAndUpdate(
+    { _id: ownerId },
+    { $inc: { nextInvoiceSeq: 1 } },
+    { returnDocument: 'before' },
+  ).select('nextInvoiceSeq');
+
+  if (!updated) throw new ApiError(401, 'Account not found', 'UNAUTHORIZED');
+
+  if (updated.nextInvoiceSeq === undefined || updated.nextInvoiceSeq < 1001) {
+    await syncInvoiceSequence(ownerId);
+    updated = await UserModel.findOneAndUpdate(
+      { _id: ownerId },
+      { $inc: { nextInvoiceSeq: 1 } },
+      { returnDocument: 'before' },
+    ).select('nextInvoiceSeq');
+    if (!updated) throw new ApiError(401, 'Account not found', 'UNAUTHORIZED');
+  }
+
+  const sequence = Math.max(1001, updated.nextInvoiceSeq ?? 1001);
+  return `INV-${sequence}`;
+}
+
 export async function generateInvoiceNumber(ownerId: string): Promise<string> {
-  const count = await InvoiceModel.countDocuments({ owner: ownerId });
-  let sequence = 1001 + count;
+  const [user, count, maxExistingInvNum] = await Promise.all([
+    UserModel.findById(ownerId).select('nextInvoiceSeq').lean(),
+    InvoiceModel.countDocuments({ owner: ownerId }),
+    maxExistingInvoiceSequence(ownerId),
+  ]);
+
+  let sequence = Math.max(1001, user?.nextInvoiceSeq ?? 1001, 1001 + count, maxExistingInvNum + 1);
 
   for (let attempt = 0; attempt < 30; attempt += 1) {
     const candidate = `INV-${sequence}`;
@@ -145,6 +211,30 @@ export async function buildInvoiceSearchFilter(
   return filter;
 }
 
+export async function buildInvoiceAggregateMatch(
+  ownerId: string,
+  query: string | undefined,
+  clientId?: string,
+): Promise<Record<string, unknown>> {
+  const match: Record<string, unknown> = { owner: new Types.ObjectId(ownerId) };
+  if (clientId) match.client = new Types.ObjectId(clientId);
+  const term = query?.trim();
+  if (!term) return match;
+
+  const safe = new RegExp(escapeRegex(term), 'i');
+  const clientIds = await ClientModel.find({
+    owner: ownerId,
+    $or: [{ name: safe }, { email: safe }, { phone: safe }],
+  }).distinct('_id');
+
+  match.$or = [
+    { number: safe },
+    { project: safe },
+    ...(clientIds.length ? [{ client: { $in: clientIds } }] : []),
+  ];
+  return match;
+}
+
 export async function findOwnedInvoice(ownerId: string, invoiceId: string) {
   if (!Types.ObjectId.isValid(invoiceId)) throw new ApiError(404, 'Invoice not found');
   const invoice = await InvoiceModel.findOne({ _id: invoiceId, owner: ownerId }).populate('client');
@@ -163,10 +253,6 @@ export function isDuplicateKeyError(error: unknown): boolean {
     'code' in error &&
     (error as { code?: number }).code === 11000
   );
-}
-
-export function totalAll(items: ReadonlyArray<InvoiceItem>, gstMode: GstMode) {
-  return calculateInvoiceTotals(items, gstMode);
 }
 
 export type InvoiceResponse = ReturnType<typeof toInvoiceResponse>;

@@ -8,10 +8,12 @@ import {
   Download,
   Eye,
   FileText,
+  Link2Off,
   LoaderCircle,
   PencilLine,
   Plus,
   ReceiptText,
+  RotateCw,
   Share2,
   Trash2,
 } from 'lucide-react';
@@ -34,36 +36,16 @@ import { useToast } from '@/components/ui/toast';
 import { apiFetch, downloadInvoicePdf } from '@/lib/api';
 import { calculatePreviewTotals } from '@/lib/calc';
 import { cn } from '@/lib/cn';
-import { addDaysIso, formatMoney, todayIso } from '@/lib/format';
+import { addDaysIso, EMPTY_BANK, EMPTY_BUSINESS, formatMoney, todayIso } from '@/lib/format';
 import { applyServerErrors, errorMessage } from '@/lib/forms';
 import { invoiceFormSchema, type InvoiceFormValues } from '@/lib/schemas';
 import type {
-  Bank,
-  Business,
   Client,
   GstMode,
   Invoice,
   InvoiceItem,
   InvoiceStatus,
 } from '@/types';
-
-const EMPTY_BUSINESS: Business = {
-  name: '',
-  email: '',
-  phone: '',
-  address: '',
-  website: '',
-  gstin: '',
-  signature: '',
-};
-
-const EMPTY_BANK: Bank = {
-  accountName: '',
-  bankName: '',
-  accountNumber: '',
-  ifsc: '',
-  upiId: '',
-};
 
 const DEFAULT_ITEM = {
   description: '',
@@ -140,6 +122,8 @@ export function InvoiceEditor({
   const [clientModalOpen, setClientModalOpen] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [rotatingShare, setRotatingShare] = useState(false);
+  const [revokingShare, setRevokingShare] = useState(false);
   const [copiedShare, setCopiedShare] = useState(false);
   const [publicToken, setPublicToken] = useState<string | undefined>(undefined);
   const [aiClientNotice, setAiClientNotice] = useState<string | null>(null);
@@ -147,6 +131,15 @@ export function InvoiceEditor({
   const [savedId, setSavedId] = useState<string | undefined>(invoiceId);
   const [currentStatus, setCurrentStatus] = useState<InvoiceStatus>('draft');
   const initialized = useRef<string | null>(null);
+  const savedIdRef = useRef<string | undefined>(invoiceId);
+  const savingRef = useRef(false);
+
+  useEffect(() => {
+    if (invoiceId) {
+      savedIdRef.current = invoiceId;
+      setSavedId(invoiceId);
+    }
+  }, [invoiceId]);
 
   const clientsQuery = useQuery({
     queryKey: ['clients', ''],
@@ -207,6 +200,7 @@ export function InvoiceEditor({
     if (!invoice || initialized.current === invoice.id) return;
     initialized.current = invoice.id;
     form.reset(toFormValues(invoice, user?.business.signature || user?.name || ''));
+    savedIdRef.current = invoice.id;
     setSavedId(invoice.id);
     setCurrentStatus(invoice.status);
     setPublicToken(invoice.publicToken);
@@ -233,15 +227,20 @@ export function InvoiceEditor({
         signature: data.signature,
         status,
       };
-      return apiFetch<{ invoice: Invoice }>(isEdit ? `/api/invoices/${invoiceId}` : '/api/invoices', {
-        method: isEdit ? 'PUT' : 'POST',
-        body: payload,
-      });
+      const targetId = invoiceId ?? savedIdRef.current ?? savedId;
+      return apiFetch<{ invoice: Invoice }>(
+        targetId ? `/api/invoices/${targetId}` : '/api/invoices',
+        {
+          method: targetId ? 'PUT' : 'POST',
+          body: payload,
+        },
+      );
     },
     onSuccess: (data) => {
+      savedIdRef.current = data.invoice.id;
       setSavedId(data.invoice.id);
       setCurrentStatus(data.invoice.status);
-      if (data.invoice.publicToken) setPublicToken(data.invoice.publicToken);
+      setPublicToken(data.invoice.publicToken);
       queryClient.setQueryData(['invoice', data.invoice.id], data);
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
       queryClient.invalidateQueries({ queryKey: ['invoices-rail'] });
@@ -267,12 +266,20 @@ export function InvoiceEditor({
       setBanner(message || 'Check the highlighted fields before saving.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
+    onSettled: () => {
+      savingRef.current = false;
+    },
   });
 
   const submit = (status: InvoiceStatus) => {
+    if (savingRef.current || save.isPending) return;
     setBanner('');
     form.handleSubmit(
-      (data) => save.mutate({ data, status }),
+      (data) => {
+        if (savingRef.current) return;
+        savingRef.current = true;
+        save.mutate({ data, status });
+      },
       () => {
         setBanner('Check the highlighted fields before saving.');
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -293,7 +300,7 @@ export function InvoiceEditor({
   };
 
   const copyShareLink = async () => {
-    if (!savedId) return;
+    if (!savedId || currentStatus === 'draft') return;
     setSharing(true);
     try {
       let token = publicToken;
@@ -323,6 +330,69 @@ export function InvoiceEditor({
       });
     } finally {
       setSharing(false);
+    }
+  };
+
+  const rotateShareLink = async () => {
+    if (!savedId || currentStatus === 'draft') return;
+    setRotatingShare(true);
+    try {
+      const result = await apiFetch<{ publicToken: string }>(
+        `/api/invoices/${savedId}/share/rotate`,
+        { method: 'POST' },
+      );
+      setPublicToken(result.publicToken);
+      queryClient.invalidateQueries({ queryKey: ['invoice', savedId] });
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      const shareUrl = `${window.location.origin}/p/${result.publicToken}`;
+      try {
+        await navigator.clipboard.writeText(shareUrl);
+        setCopiedShare(true);
+        window.setTimeout(() => setCopiedShare(false), 1800);
+        toast({
+          title: 'Share link rotated & copied',
+          description: 'Previous public links no longer work.',
+          variant: 'success',
+        });
+      } catch {
+        toast({
+          title: 'Share link rotated',
+          description: 'Previous public links no longer work.',
+          variant: 'success',
+        });
+      }
+    } catch (error) {
+      toast({
+        title: 'Could not rotate share link',
+        description: errorMessage(error),
+        variant: 'error',
+      });
+    } finally {
+      setRotatingShare(false);
+    }
+  };
+
+  const revokeShareLink = async () => {
+    if (!savedId) return;
+    setRevokingShare(true);
+    try {
+      await apiFetch(`/api/invoices/${savedId}/share`, { method: 'DELETE' });
+      setPublicToken(undefined);
+      setCopiedShare(false);
+      queryClient.invalidateQueries({ queryKey: ['invoice', savedId] });
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      toast({
+        title: 'Share link revoked',
+        description: 'This invoice is no longer publicly accessible.',
+      });
+    } catch (error) {
+      toast({
+        title: 'Could not revoke share link',
+        description: errorMessage(error),
+        variant: 'error',
+      });
+    } finally {
+      setRevokingShare(false);
     }
   };
 
@@ -486,12 +556,14 @@ export function InvoiceEditor({
               : 'Fill in the details, preview as you go, and save as a draft or open for payment.'}
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {savedId && (
             <>
               <Button
                 onClick={copyShareLink}
                 loading={sharing}
+                disabled={currentStatus === 'draft' || rotatingShare || revokingShare}
+                title={currentStatus === 'draft' ? 'Open invoice before sharing' : undefined}
                 icon={
                   !sharing ? (
                     copiedShare ? (
@@ -504,6 +576,28 @@ export function InvoiceEditor({
               >
                 {copiedShare ? 'Link copied' : 'Share link'}
               </Button>
+              {publicToken && currentStatus !== 'draft' && (
+                <>
+                  <Button
+                    onClick={rotateShareLink}
+                    loading={rotatingShare}
+                    disabled={sharing || revokingShare}
+                    title="Generate a new share link and invalidate the old one"
+                    icon={!rotatingShare ? <RotateCw className="h-3.5 w-3.5" /> : undefined}
+                  >
+                    Rotate link
+                  </Button>
+                  <Button
+                    onClick={revokeShareLink}
+                    loading={revokingShare}
+                    disabled={sharing || rotatingShare}
+                    title="Disable the public share link"
+                    icon={!revokingShare ? <Link2Off className="h-3.5 w-3.5" /> : undefined}
+                  >
+                    Revoke
+                  </Button>
+                </>
+              )}
               <Button
                 onClick={downloadPdf}
                 loading={downloading}
@@ -526,17 +620,24 @@ export function InvoiceEditor({
               dueDate: values.dueDate,
               gstMode,
               notes: values.notes ?? '',
-              items: values.items.map((item) => ({
-                description: item.description,
-                hsnSac: item.hsnSac,
-                hsn: item.hsnSac,
-                quantity: Number(item.quantity) || 1,
-                qty: Number(item.quantity) || 1,
-                ratePaise: Math.round((Number(item.rate) || 0) * 100),
-                unitPricePaise: Math.round((Number(item.rate) || 0) * 100),
-                gstRate: Number(item.gstRate) || 0,
-                gstRateBps: Math.round((Number(item.gstRate) || 0) * 100),
-              })),
+              items: values.items
+                .filter(
+                  (item) =>
+                    item.description.trim() !== '' ||
+                    Number(item.rate) > 0 ||
+                    item.hsnSac.trim() !== '',
+                )
+                .map((item) => ({
+                  description: item.description,
+                  hsnSac: item.hsnSac,
+                  hsn: item.hsnSac,
+                  quantity: Number(item.quantity) || 1,
+                  qty: Number(item.quantity) || 1,
+                  ratePaise: Math.round((Number(item.rate) || 0) * 100),
+                  unitPricePaise: Math.round((Number(item.rate) || 0) * 100),
+                  gstRate: Number(item.gstRate) || 0,
+                  gstRateBps: Math.round((Number(item.gstRate) || 0) * 100),
+                })),
             }}
             onApplyDraft={applyAiDraft}
           />
@@ -763,7 +864,12 @@ export function InvoiceEditor({
               <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
                 <Button
                   size="sm"
-                  onClick={() => append({ ...DEFAULT_ITEM })}
+                  onClick={() =>
+                    append({
+                      ...DEFAULT_ITEM,
+                      gstRate: user?.defaults?.defaultGstRate ?? DEFAULT_ITEM.gstRate,
+                    })
+                  }
                   icon={<Plus className="h-3.5 w-3.5" />}
                 >
                   Add line item

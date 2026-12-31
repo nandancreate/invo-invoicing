@@ -12,7 +12,7 @@ import { useToast } from '@/components/ui/toast';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/cn';
 import { formatMoneyCompact } from '@/lib/format';
-import type { InvoiceListResponse } from '@/types';
+import type { InvoiceSummaryResponse } from '@/types';
 
 export const NAV_ITEMS = [
   { href: '/', label: 'Overview', icon: LayoutGrid, shortcut: 'G O' },
@@ -35,7 +35,7 @@ export function Sidebar({
   const copyTimerRef = useRef<number | undefined>(undefined);
   const { data } = useQuery({
     queryKey: ['invoices-rail'],
-    queryFn: () => apiFetch<InvoiceListResponse>('/api/invoices?limit=100'),
+    queryFn: () => apiFetch<InvoiceSummaryResponse>('/api/invoices/summary'),
     staleTime: 30_000,
   });
 
@@ -62,15 +62,9 @@ export function Sidebar({
     }
   };
 
-  const invoices = data?.invoices ?? [];
-  let collected = 0;
-  let open = 0;
-  let pastDue = 0;
-  for (const inv of invoices) {
-    if (inv.status === 'paid') collected += inv.totalPaise;
-    else if (inv.status === 'open' && inv.pastDue) pastDue += inv.totalPaise;
-    else if (inv.status === 'open') open += inv.totalPaise;
-  }
+  const collected = data?.collectedPaise ?? 0;
+  const open = data?.openPaise ?? 0;
+  const pastDue = data?.pastDuePaise ?? 0;
   const settledDenominator = collected + open + pastDue;
   const settlementPct =
     settledDenominator > 0 ? Math.round((collected / settledDenominator) * 100) : 0;

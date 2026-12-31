@@ -1,5 +1,6 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -9,13 +10,18 @@ import { FormBanner } from '@/components/auth/auth-heading';
 import { useAuth } from '@/components/auth-provider';
 import { BrandMark } from '@/components/brand-mark';
 import { GSTIN_REGEX, detectStateFromGstin } from '@/components/clients/client-form-modal';
-import { HeroDraftingPlane } from '@/components/three/hero-drafting-plane';
 import { Button } from '@/components/ui/button';
 import { useToast } from '@/components/ui/toast';
 import { apiFetch, ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
+import { errorMessage } from '@/lib/forms';
 import { settingsStudioSchema, type SettingsStudioValues } from '@/lib/schemas';
 import type { PaymentTerms, User } from '@/types';
+
+const HeroDraftingPlane = dynamic(
+  () => import('@/components/three/hero-drafting-plane').then((m) => m.HeroDraftingPlane),
+  { ssr: false },
+);
 
 const FIELD_MAP: Record<string, keyof SettingsStudioValues> = {
   name: 'name',
@@ -70,10 +76,6 @@ function userToFormValues(user: User): SettingsStudioValues {
     paymentTerms: normalizedTerms,
     defaultGstRate: normalizedGstRate,
   };
-}
-
-function formatError(error: unknown): string {
-  return error instanceof ApiError ? error.message : 'Could not save settings.';
 }
 
 const fieldClassName =
@@ -225,7 +227,7 @@ export function SettingsView() {
           }
         }
       }
-      setBanner(matched ? 'Check the highlighted fields.' : formatError(error));
+      setBanner(matched ? 'Check the highlighted fields.' : errorMessage(error));
     },
   });
 

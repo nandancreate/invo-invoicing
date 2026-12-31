@@ -119,6 +119,7 @@ export function setCsrfCookie(response: Response, token: string) {
 export function clearAuthCookies(response: Response) {
   response.clearCookie(ACCESS_COOKIE, cookieBase());
   response.clearCookie(REFRESH_COOKIE, cookieBase());
+  response.clearCookie(CSRF_COOKIE, { ...cookieBase(), httpOnly: false });
 }
 
 export function refreshExpiryDate(): Date {

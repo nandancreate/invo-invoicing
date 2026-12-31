@@ -1,13 +1,37 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
+import { env, isTest } from '../config/env.js';
 import { requireAuth } from '../middleware/auth.js';
 
 export const aiRouter = Router();
 
+// Note: default in-memory express-rate-limit counters reset per serverless instance cold start.
+const aiLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: isTest ? 10_000 : 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  skip: () => isTest,
+  message: {
+    message: 'Too many AI draft requests. Please wait and try again.',
+    code: 'RATE_LIMITED',
+  },
+});
+
 aiRouter.use(requireAuth);
+aiRouter.use(aiLimiter);
 
 const draftItemSchema = z.object({
   description: z.string().trim().min(1).max(240),
+  qty: z.number().positive().max(100_000),
+  unitPricePaise: z.number().int().min(0).max(1_000_000_000_000),
+  gstRateBps: z.number().int().min(0).max(10_000).default(1800),
+  hsn: z.string().trim().max(20).optional(),
+});
+
+const currentDraftItemSchema = z.object({
+  description: z.string().trim().max(240).optional().default(''),
   qty: z.number().positive().max(100_000),
   unitPricePaise: z.number().int().min(0).max(1_000_000_000_000),
   gstRateBps: z.number().int().min(0).max(10_000).default(1800),
@@ -22,9 +46,17 @@ const draftSchema = z.object({
   notes: z.string().trim().max(2000).optional(),
 });
 
+const currentDraftSchema = z.object({
+  clientName: z.string().trim().max(120).optional(),
+  items: z.array(currentDraftItemSchema).max(50).default([]),
+  dueDays: z.number().int().min(0).max(365).optional(),
+  discountPaise: z.number().int().min(0).max(1_000_000_000_000).optional(),
+  notes: z.string().trim().max(2000).optional(),
+});
+
 const parseInvoiceRequestSchema = z.object({
   prompt: z.string().trim().min(1, 'Describe the invoice you want to draft').max(2000),
-  currentDraft: draftSchema.optional(),
+  currentDraft: currentDraftSchema.optional(),
 });
 
 const geminiResponseSchema = z.object({
@@ -235,7 +267,10 @@ function parseWithRules(prompt: string, currentDraft?: AiDraft): { draft: AiDraf
       if (addedItems.length > 0) {
         nextDraft.items.push(...addedItems);
       }
-    } else if (!isGstUpdate && !isDueUpdate && !isClientUpdate && discountPaise === undefined && notes === undefined) {
+    } else if (
+      nextDraft.items.length === 0 ||
+      (!isGstUpdate && !isDueUpdate && !isClientUpdate && discountPaise === undefined && notes === undefined)
+    ) {
       const fallbackGst = gstRateBps ?? nextDraft.items[0]?.gstRateBps ?? 1800;
       const parsedItems = parseItemsFromText(prompt, fallbackGst, hsn);
       if (parsedItems.length > 0) {
@@ -270,7 +305,8 @@ async function parseWithGemini(
   prompt: string,
   currentDraft?: AiDraft,
 ): Promise<{ draft: AiDraft; missingFields: string[] } | null> {
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const endpoint =
+    'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
 
   const systemInstruction = [
     'You extract structured invoice draft fields from natural language.',
@@ -284,13 +320,17 @@ async function parseWithGemini(
 
   const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
     signal: AbortSignal.timeout(12_000),
     body: JSON.stringify({
+      system_instruction: { parts: [{ text: systemInstruction }] },
       contents: [
         {
           role: 'user',
-          parts: [{ text: `${systemInstruction}\n\nPrompt: ${prompt}` }],
+          parts: [{ text: prompt }],
         },
       ],
       generationConfig: {
@@ -318,13 +358,43 @@ async function parseWithGemini(
   };
 }
 
+function sanitizeCurrentDraft(
+  rawDraft: z.infer<typeof currentDraftSchema> | undefined,
+): AiDraft | undefined {
+  if (!rawDraft) return undefined;
+  const nonBlankItems: AiDraftItem[] = rawDraft.items
+    .filter(
+      (item) =>
+        item.description.trim().length > 0 || item.unitPricePaise > 0 || Boolean(item.hsn?.trim()),
+    )
+    .map((item) => ({
+      ...item,
+      description: item.description.trim() || 'Service',
+    }));
+
+  const hasFields =
+    Boolean(rawDraft.clientName?.trim()) ||
+    nonBlankItems.length > 0 ||
+    rawDraft.dueDays !== undefined ||
+    rawDraft.discountPaise !== undefined ||
+    Boolean(rawDraft.notes?.trim());
+
+  if (!hasFields) return undefined;
+
+  return {
+    ...rawDraft,
+    items: nonBlankItems,
+  };
+}
+
 aiRouter.post('/parse-invoice', async (request, response) => {
   const input = parseInvoiceRequestSchema.parse(request.body);
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const currentDraft = sanitizeCurrentDraft(input.currentDraft);
+  const apiKey = env.GEMINI_API_KEY ?? (process.env.GEMINI_API_KEY?.trim() || undefined);
 
   if (apiKey) {
     try {
-      const geminiResult = await parseWithGemini(apiKey, input.prompt, input.currentDraft);
+      const geminiResult = await parseWithGemini(apiKey, input.prompt, currentDraft);
       if (geminiResult) {
         response.json({
           draft: geminiResult.draft,
@@ -338,7 +408,7 @@ aiRouter.post('/parse-invoice', async (request, response) => {
     }
   }
 
-  const parsed = parseWithRules(input.prompt, input.currentDraft);
+  const parsed = parseWithRules(input.prompt, currentDraft);
   response.json({
     draft: parsed.draft,
     missingFields: parsed.missingFields,

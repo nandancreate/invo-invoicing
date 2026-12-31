@@ -1,3 +1,31 @@
+import type { Bank, Business } from '@/types';
+
+export const EMPTY_BUSINESS: Business = {
+  name: '',
+  email: '',
+  phone: '',
+  address: '',
+  website: '',
+  gstin: '',
+  signature: '',
+};
+
+export const EMPTY_BANK: Bank = {
+  accountName: '',
+  bankName: '',
+  accountNumber: '',
+  ifsc: '',
+  upiId: '',
+};
+
+export function escapeCsvCell(value: string | number): string {
+  const str = String(value ?? '');
+  if (/[",\n\r]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
 const inr = new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',

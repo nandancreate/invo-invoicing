@@ -40,6 +40,7 @@ export default function PublicInvoicePage() {
   const [data, setData] = useState<PublicInvoiceResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
@@ -52,6 +53,7 @@ export default function PublicInvoicePage() {
     const controller = new AbortController();
     setLoading(true);
     setError(null);
+    setDownloadError(null);
 
     fetch(buildPublicUrl(`/api/public/invoices/${encodeURIComponent(token)}`), {
       method: 'GET',
@@ -82,13 +84,17 @@ export default function PublicInvoicePage() {
 
   const handleDownloadPdf = async () => {
     if (!token || !data?.invoice) return;
+    setDownloadError(null);
     setDownloading(true);
     try {
       const response = await fetch(
         buildPublicUrl(`/api/public/invoices/${encodeURIComponent(token)}/pdf`),
         { method: 'GET', cache: 'no-store' },
       );
-      if (!response.ok) throw new Error('Could not download PDF.');
+      if (!response.ok) {
+        const body = (await response.json().catch(() => null)) as { message?: string } | null;
+        throw new Error(body?.message || 'Could not download PDF.');
+      }
       const blob = await response.blob();
       const url = URL.createObjectURL(blob);
       const anchor = document.createElement('a');
@@ -97,9 +103,9 @@ export default function PublicInvoicePage() {
       document.body.appendChild(anchor);
       anchor.click();
       anchor.remove();
-      URL.revokeObjectURL(url);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not download PDF.');
+      setDownloadError(err instanceof Error ? err.message : 'Could not download PDF.');
     } finally {
       setDownloading(false);
     }
@@ -198,6 +204,14 @@ export default function PublicInvoicePage() {
       </header>
 
       <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6 sm:py-8 print:max-w-none print:p-0">
+        {downloadError && (
+          <div
+            role="alert"
+            className="mb-4 rounded-lg border border-overdue-border bg-overdue-soft px-3.5 py-2.5 text-[12px] leading-4 text-overdue print:hidden"
+          >
+            {downloadError}
+          </div>
+        )}
         <InvoicePreview
           business={business}
           bank={bank}

@@ -1,11 +1,28 @@
 'use client';
 
+import { usePathname, useRouter } from 'next/navigation';
+import { useEffect } from 'react';
 import { BrandMark } from '@/components/brand-mark';
 import { useAuth } from '@/components/auth-provider';
 import { AppShell } from '@/components/layout/app-shell';
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
-  const { status } = useAuth();
+  const { status, ensureAppSession } = useAuth();
+  const pathname = usePathname();
+  const router = useRouter();
+
+  useEffect(() => {
+    if (status !== 'unauthenticated') return;
+    let cancelled = false;
+    ensureAppSession().then((ok) => {
+      if (cancelled || ok) return;
+      const next = pathname && pathname.startsWith('/') ? pathname : '/invoices';
+      router.replace(`/login?next=${encodeURIComponent(next)}`);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [status, ensureAppSession, pathname, router]);
 
   if (status !== 'authenticated') {
     return (
